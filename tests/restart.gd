@@ -13,6 +13,8 @@ func run():
 		g.start(94)
 		g.descend()
 		g.s.food = 512
+		g.s.max_hp = 18
+		g.s.level = 2
 		g.s.hp = 17
 		g.s.conditions["検証"] = 4
 		g.s.bag = [{"kind":"盾","plus":0},{"kind":"剣","plus":0}]

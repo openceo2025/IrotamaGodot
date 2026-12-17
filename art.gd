@@ -1,6 +1,7 @@
 extends Node2D
 
 const Monsters = preload("res://monsters.gd")
+const Items = preload("res://items.gd")
 var app
 var tick := 0.0
 const NIGHT = "291e36"
@@ -53,6 +54,51 @@ const SHIELD = [
 
 const COIN = [
 	"   ####   ","  #oooo#  "," #ooffoo# ","#oof##foo#","#ofoooofo#","#oooffooo#"," #fooook# ","  #kkkk#  ","   ####   "]
+const AXE = [
+	"      ######   ","    ##owwwa##  ","   #oawwwwaww# ","   #oawwwwwaw# ","    ###fwoa## ",
+	"      #f###    ","     #of#      ","    #of#       ","   #of#        ","  #of#         ","  ##           "]
+const HAMMER = [
+	"   ########    ","  #aawwwooo#   ","  #aaaawoooo#  ","  #ooofffoo#   ","   ###of###    ",
+	"     #of#      ","    #of#       ","   #of#        ","  #of#         ","  ##           "]
+const SPEAR = [
+	"           ### ","          #aw# ","         #aww# ","        #awo#  ","       #oo##   ","      #fo#     ",
+	"     #fo#      ","    #fo#       ","   #fo#        ","  #fo#         "," #fo#          "," ##            "]
+const MORTAR = [
+	"  ########    "," #saaaaaa##   ","#saaatttaa##  ","#fttttttttf#  ","#ffttttttff#  ",
+	" #ffffffff#   ","  #fffffo#    ","   ######     "]
+const RIOT = [
+	"   #########   ","  #aatttttta#  "," #tttaaaatttt# "," #ttta##atttt# "," #ttttttttttt# ",
+	" #tttaaaatttt# "," #ttttttttttt# ","  #ttttttttt#  ","  #aatttttaa#  ","   #########   "]
+const BUN = [
+	"    ######    ","  ##wwwwww##  "," #wwwwwwwwww# ","#wwwwwooowwww#",
+	"#wwwwfoofwwww#","#ssssssssssss#"," #ssssssssss# ","  ##########  "]
+const AMMO = [
+	"     ###    ","    #ooo#   ","   #ooooo#  ","   #offfo#  ",
+	" ####ff#### ","#fook##oofk#","#ffk#  #ffk#"," ###    ### "]
+const BUNDLE = [
+	"  ####    ","  #ff#    ","   ##     ","  #oo##   "," #oootf#  ","#oootttf# ",
+	"#ofttttf# ","#fffffff# "," ######## "]
+const ORB = [
+	"   ####   ","  #acuo#  "," #aacuwo# ","#gaacuwoo#",
+	"#ggaauooo#"," #ggaofk# ","  #ghfk#  ","   ####   "]
+const ITEM_PALETTES := {
+	"木の刃":{"a":"bd8151","w":"e8b57d"}, "ナイフ":{"f":"8470ad","o":"e1b7ec"},
+	"ずんだもちの剣":{"a":"b9e77c","w":"e8ffaa"}, "ダブルソード":{"a":"80b4e6"},
+	"あんこの斧":{"a":"b379a3","w":"ffd4ee"}, "ピコピコハンマー":{"a":"ef6668","w":"ffd2b1"},
+	"ロングスピア":{"a":"8dd4c7","w":"c6f7de"}, "きね":{"a":"a87357","w":"e4a779"},
+	"まんじゅうの宝刀":{"a":"ffba61","w":"fff0ab"}, "木の盾":{"t":"a9724a","a":"e9ac66"},
+	"鉄の盾":{"t":"7a8aa8","a":"bbccd9"}, "ライオットシールド":{"t":"53656c","a":"a2c4cf"},
+	"ずんだの盾":{"t":"7fbb61","a":"c8e47f"}, "あんこの盾":{"t":"835a81","a":"dba1bc"},
+	"まんじゅうの宝盾":{"t":"894b98","a":"ffc77c"}, "色玉の盾":{"t":"7564ab","a":"ff95b0"},
+	"ずんだもち":{"w":"c4ed9a","s":"8abe58"}, "きなこもち":{"w":"f9de9e","s":"d29a64"},
+	"あんこもち":{"w":"caa1bf","s":"8b5b7a"}, "保護のまんじゅう":{"w":"b0e8dc","s":"71b7b4"},
+	"ワープまんじゅう":{"w":"cbc6f6","s":"8f83c8"}, "力のまんじゅう":{"w":"ffc0b0","s":"dd786d"},
+	"スピードアップのまんじゅう":{"w":"fee590","s":"e8ad5b"}, "すいみんまんじゅう":{"w":"adc7f4","s":"748cbd"},
+	"大きなきなこ":{"o":"ffe5ab","f":"df9e62"}, "くさ":{"o":"a6db75","f":"598b54"},
+	"大きなバンドル":{"t":"d89874"}, "魔法のバンドル":{"t":"8c69be"}, "識別のバンドル":{"t":"5fa9b8"},
+	"合成のバンドル":{"t":"d56693","o":"ffb983"},
+}
+const UNKNOWN := {"a":"a6a2ad","w":"d5cbd8","t":"717482","f":"897d8b","o":"b9a8b6"}
 ## モンスターの形。文字の色はモンスターごとのパレットで決まる。
 const SHAPES = {
 	"mochi": [
@@ -244,6 +290,38 @@ const SHAPES = {
 		" #smmmmmmmmms#  ",
 		"  ##ssssssss##  ",
 		"    ########    "],
+	"fish": [
+		"           ##   ",
+		"       ####hs#  ",
+		"  ##  #hhmmms#  ",
+		" #xx##hhmmmmmm# ",
+		" #xxxmmmmmm#mmm#",
+		"  #xxmsmmmmmmm# ",
+		"  #xsmmmmmmmms# ",
+		" #xx##myyyss#   ",
+		"  ##  ######    "],
+	"stone": [
+		"      #####     ",
+		"   ###hhhhm##   ",
+		"  #hhhmmmmmmm#  ",
+		" #hmmmmmsmmmmm# ",
+		"#hmm#mmmsm#mmmm#",
+		"#mmmmmmmmsmmmmm#",
+		"#smmmmxyymmmmms#",
+		" #ssssmmmmmsss# ",
+		"  ##sssssss##   ",
+		"    #######     "],
+	"funst": [
+		"      ####      ",
+		"   ###hmmh###   ",
+		"  #mmyymmmyxm#  ",
+		" #hmmmmmmmmmmh# ",
+		"#hmm#mmmmmm#mmh#",
+		"#mmmmmmmymmmmmm#",
+		" #smmm#yy#mmms# ",
+		"  #ssssssssss#  ",
+		"   #mm####mm#   ",
+		"    ##    ##    "],
 }
 
 func box(x,y,w,h,c):
@@ -262,9 +340,30 @@ func stamp(pattern, x, y, z=1, pal := {}):
 			if ch != " ":
 				box(x+col*z,y+row*z,z,z,pal.get(ch, PAL.get(ch, NIGHT)))
 
+func item_sprite(item: Dictionary, x: int, y: int):
+	var pal: Dictionary = ITEM_PALETTES.get(item.kind,{}) if item.get("known",true) else UNKNOWN
+	match Items.type_of(item):
+		"weapon":
+			var shape := SWORD
+			if item.get("known",true):
+				shape = {"あんこの斧":AXE,"ピコピコハンマー":HAMMER,"ロングスピア":SPEAR,"きね":HAMMER}.get(item.kind,SWORD)
+			stamp(shape,x+4,y+3,1,pal)
+		"shield":
+			var shape := SHIELD
+			if item.get("known",true): shape = {"うす":MORTAR,"ライオットシールド":RIOT}.get(item.kind,SHIELD)
+			stamp(shape,x+5,y+(8 if shape==MORTAR else 4),1,pal)
+		"food":
+			if item.kind == "色玉": stamp(ORB,x+7,y+7)
+			else:
+				var height := 12 if item.kind=="小さなまんじゅう" else (8 if item.kind=="大きなまんじゅう" else 10)
+				stamp(BUN,x+5,y+height,1,pal)
+		"shot": stamp(AMMO,x+6,y+7,1,pal)
+		"bundle": stamp(BUNDLE,x+7,y+6,1,pal)
+		_: stamp(COIN,x+7,y+7)
+
 func monster(kind: String, x, y):
 	var m: Dictionary = Monsters.MONSTERS.get(kind, Monsters.MONSTERS["ずんだもち"])
-	var shape = GREEN if m.shape == "zunda" else SHAPES[m.shape]
+	var shape = GREEN if m.shape == "zunda" else SHAPES.get(m.shape,SHAPES["mochi"])
 	var pal: Dictionary = {"#": NIGHT, "e": NIGHT, "r": "fa9584"}
 	if m.shape == "zunda": pal = {}
 	pal.merge(m.pal, true)
@@ -369,8 +468,15 @@ func landscape():
 		var t := fmod(tick*.45+i*.32,1.0)
 		box(338+sin(t*8)*5,154-t*20,2,4,"ffddaa")
 
-func tile(x,y,p,walk):
+func tile(x,y,p,walk,water):
 	var n := absi((p.x*73+p.y*137+p.x*p.y*19)%101)
+	if water.has(p):
+		box(x,y,24,24,"365d70")
+		box(x+1,y+1,22,22,"4b889e")
+		for k in 3:
+			var wave := roundi(sin(tick*2+k+n))
+			box(x+3+(n+k*13)%14,y+5+k*6+wave,5,1,"86c8c4")
+		return
 	if walk.has(p):
 		box(x,y,24,24,"a66750")
 		box(x+1,y+1,23,22,["d79b69","dca16c","d99d68","d39561"][n%4])
@@ -416,7 +522,7 @@ func world():
 		for x in range(center.x-11,center.x+12):
 			var p := Vector2i(x,y)
 			var a := offset + p*24
-			tile(a.x,a.y,p,s.walk)
+			tile(a.x,a.y,p,s.walk,s.water)
 	var step: Vector2i = offset+s.stairs*24
 	box(step.x+1,step.y+1,22,22,"ffeead")
 	box(step.x+2,step.y+2,20,20,NIGHT)
@@ -424,20 +530,16 @@ func world():
 		box(step.x+4+j,step.y+4+j*4,16-j*2,2,["ffe9ac","edb775","b07a60","775062"][j])
 	for p in s.items:
 		var a: Vector2i = offset + p*24
-		var kind: String = s.items[p].kind
 		box(a.x+5,a.y+18,14,3,"915049")
 		var bob := roundi(sin(tick*3))
-		match kind:
-			"剣": stamp(SWORD,a.x+5,a.y+4+bob)
-			"盾": stamp(SHIELD,a.x+5,a.y+4+bob)
-			_: stamp(COIN,a.x+7,a.y+7+bob)
+		item_sprite(s.items[p],a.x,a.y+bob)
 		box(a.x+3,a.y+4,1,4,"fff2ae")
 		box(a.x+2,a.y+5,3,1,"fff2ae")
 	for e in s.enemies:
 		var a: Vector2i = offset + Vector2i((app.enemy_view(e)*24).round())
 		var m: Dictionary = Monsters.MONSTERS.get(e.kind, {})
 		var floating: bool = m.get("float", false)
-		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"955047" if s.walk.has(e.pos) else "211627")
+		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"955047" if s.walk.has(e.pos) else ("346375" if s.water.has(e.pos) else "211627"))
 		monster(e.kind, a.x, a.y+1+roundi(sin(tick*4+e.id)) - (3 if floating else 0))
 		if e.hp < e.max_hp:
 			box(a.x+3,a.y-3,18,3,NIGHT)
@@ -446,7 +548,10 @@ func world():
 	box(231,140,18,5,"975447")
 	var push: Vector2i = s.face*roundi(app.swing*4)
 	var hop := -roundi(absf(sin(app.walk_t*PI))*3) if app.walking() else roundi(sin(tick*3))
-	stamp(WHITE,231+push.x,126+push.y+hop)
+	var hero_tint := {}
+	if app.game.timed("protection"): hero_tint = {"s":"b9e7de","d":"83bbc6"}
+	if app.game.timed("sleep"): hero_tint["w"] = "dfd3ef"
+	stamp(WHITE,231+push.x,126+push.y+hop,1,hero_tint)
 	var tip: Vector2i = hero+s.face*11
 	disc(tip.x,tip.y+hop,3,NIGHT)
 	disc(tip.x,tip.y+hop,2,GOLD)
@@ -462,7 +567,8 @@ func world():
 			var head: float = clampf((1 - app.fx_t/.35) * 1.4, 0, 1)
 			for k in 6:
 				var q: Vector2 = a2.lerp(b2, clampf(head - k*.06, 0, 1))
-				disc(q.x, q.y, 3-k/2, ["fff0c0","f2d48a","e0b468"][k%3])
+				var colors := ["c5f0a8","8ac978","579959"] if f.kind=="くさ" else ["fff0c0","f2d48a","e0b468"]
+				disc(q.x, q.y, 3-k/2, colors[k%3])
 
 func _draw():
 	if app.mode == "title": landscape()

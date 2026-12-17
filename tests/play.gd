@@ -68,10 +68,10 @@ func maps():
 		var allowed := Monsters.roster(f)
 		for e in game.s.enemies:
 			check(e.kind in allowed, "table floor %d: %s" % [f, e.kind])
-			check(game.s.walk.has(e.pos), "spawn on floor")
+			check(game.s.walk.has(e.pos) or (game.s.water.has(e.pos) and Monsters.MONSTERS[e.kind].get("swim",false)), "spawn on usable terrain")
 	check(Monsters.roster(1) == ["ずんだもち","ずんだもち中","きなこもち","くさー"], "roster 1")
 	check("やまー子分" in Monsters.roster(4) and not "ドリンク" in Monsters.roster(6), "roster names")
-	check(Monsters.roster(17) == Monsters.roster(16), "roster fallback")
+	check(Monsters.roster(17) == ["緑猫","エンスト"] and "餅魚" in Monsters.roster(18), "completed roster and deep roster")
 	print("100 maps + tables checked")
 
 func fight(g, kind: String, at: Vector2i) -> Dictionary:
@@ -84,6 +84,7 @@ func monsters():
 	var g := Run.new()
 	g.save_path = save_file
 	g.spread = false
+	g.rng.seed = 390572
 	g.start(3)
 	var s = g.s
 	# レベルとHP：Lv1=15、以後+3。
@@ -105,7 +106,7 @@ func monsters():
 	g.s.enemies[0].atk = 0
 	g.attack()
 	check(s.hp == 21 - dealt/4 - 1, "thorns hp %d dealt %d" % [s.hp, dealt])
-	# スイルン：攻撃すると50%で装備中の剣が-1
+	# スイルン：攻撃すると25%で装備中の剣が-1
 	s.bag = [{"kind":"剣","plus":3}]
 	s.gear["剣"] = 0
 	s.hp = 999
@@ -117,7 +118,7 @@ func monsters():
 		e.atk = 0
 		g.attack()
 		if s.bag[0].plus == 2: drops += 1
-	check(drops > 5 and drops < 35, "rust chance %d/40" % drops)
+	check(drops >= 4 and drops <= 20, "rust chance %d/40" % drops)
 	# スイルンは壁の中を抜けて寄ってくる
 	s.hp = 99
 	s.max_hp = 99
@@ -131,22 +132,19 @@ func monsters():
 		e = fight(g, "スイルン", wall)
 		g.end_turn()
 		check(g.distance(e.pos, s.pos) == 1, "float through wall")
-	# ローン：攻撃されるまで動かず攻撃もしない
-	s.pos = g.s.stairs
+
+	# ローン：背後に仲間がいると、地面を潜ってプレイヤーの反対側へ。
+	s.pos = s.stairs
 	e = fight(g, "ローン", s.pos + Vector2i.RIGHT)
-	var hp0: int = s.hp
-	for i in 3: g.end_turn()
-	check(s.hp == hp0 and e.pos == s.pos + Vector2i.RIGHT, "blocker idle")
-	e.hp = 999
-	g.attack()
-	check(e.awake and s.hp < hp0 and e.pos == s.pos + Vector2i.RIGHT, "blocker awake")
+	g.spawn("ずんだもち", s.pos + Vector2i(2,0))
+	check(g.flank(e) and e.pos == s.pos + Vector2i.LEFT, "dragon flank")
 	# きなこもち：一直線上から盾を貫通する粉
 	s.bag = [{"kind":"盾","plus":10}]
 	s.gear = {"剣": -1, "盾": 0}
 	s.pos = g.s.stairs
 	var line := Vector2i.ZERO
 	for d in Run.DIRS:
-		if s.walk.has(s.pos + d) and s.walk.has(s.pos + d*2) and s.walk.has(s.pos + d*3): line = d
+		if g.passable(s.pos,d) and g.passable(s.pos+d,d) and g.passable(s.pos+d*2,d) and s.rooms.has(s.pos+d*3): line = d
 	check(line != Vector2i.ZERO, "line for powder")
 	var hits := 0
 	for i in 30:
@@ -250,19 +248,26 @@ func run():
 	tap(KEY_A)
 	await create_timer(.3).timeout
 	check(s.bag.size()==2 and s.bag[1].kind=="盾","walk pickup")
+
 	tap(KEY_I)
 	tap(KEY_J)
 	tap(KEY_J)
+	tap(KEY_J)
+	tap(KEY_I)
+	tap(KEY_J)
 	tap(KEY_S)
 	tap(KEY_J)
+	tap(KEY_J)
 	check(g.attack_power()==7 and g.defense()==3,"gear")
+	tap(KEY_I)
+	tap(KEY_J)
 	await shot("bag")
 	s.bag.append({"kind":"剣","plus":1})
 	tap(KEY_S)
+	tap(KEY_S)
+	tap(KEY_J)
 	tap(KEY_J)
 	check(s.gear["剣"]==2 and g.attack_power()==8,"swap")
-	tap(KEY_K)
-	tap(KEY_K)
 	s.enemies.clear()
 	var z = g.spawn("ずんだもち中", s.pos+Vector2i.LEFT)
 	s.hp = 15
