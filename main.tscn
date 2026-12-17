@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://j415qwhjwte0"]
+
+[ext_resource type="Script" uid="uid://bsm5ns4yuw325" path="res://main.gd" id="1"]
+
+[node name="Irotama" type="Node2D"]
+script = ExtResource("1")

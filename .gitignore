@@ -1,0 +1,6 @@
+.godot/
+build/
+backup/
+*.tmp
+# このPC専用の開発環境ガイド（ローカルのパスを含むため公開しない）
+AGENTS.md
