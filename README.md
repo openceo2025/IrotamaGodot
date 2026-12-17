@@ -42,7 +42,9 @@ Z ↙   S ↓   C ↘
 
 - `items.gd`：道具の値と出現重み。 `monsters.gd`：図鑑・種族・出現構成。
 - `dungeon.gd`：生成・ターン進行・効果と保存。 `main.gd`：入力・メニュー・移動。 `art.gd`：ドット絵。
-- 中断データはversion 3。version 1/2は読み込み時に変換し、元の剣・盾と強化値を維持する。Windowsでの保存先は `%APPDATA%\IrotamaGodot\adventure.sav`。
+- 中断データはversion 3。version 1/2は読み込み時に変換し、元の剣・盾と強化値を維持する。
+- **この試遊ブランチは本編とセーブを共有しない。** Godotのユーザーデータ先は `IrotamaGodotBalancePreview`。Windowsでは `%APPDATA%\IrotamaGodotBalancePreview\adventure.sav` を使用する。Windows以外でもGodotのユーザーデータ配下の別名ディレクトリになる。
+- 本編（`IrotamaGodot`）のセーブは自動では読み込まず、コピー・上書き・削除もしない。試遊版の初回は新規冒険になる。本編への統合時に本編の保存先を使う場合は、事前バックアップと旧版が読めなくなることの案内を含む別の移行手順を用意する。
 
 Godotのコンソール版でプロジェクトのルートから実行する。テストは通常の中断ファイルを使用しない。
 
@@ -51,5 +53,6 @@ godot --headless --script tests/balance.gd
 godot --headless --script tests/play.gd
 godot --headless --script tests/restart.gd -- save
 godot --headless --script tests/restart.gd -- load
+python3 tests/save_isolation.py  # コミット済みの版を並べ、この版と本編のセーブ分離を確認
 godot --headless --export-release Windows build/IrotamaGodot.exe
 ```

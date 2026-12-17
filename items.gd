@@ -16,7 +16,7 @@ const CATALOG := {
 	"木の盾": {"type":"shield", "power":3, "marks":10, "min":1, "max":80, "weight":55, "rarity":"一番よく出る", "rustproof":true, "description":"さびない。"},
 	"鉄の盾": {"type":"shield", "power":6, "marks":6, "min":1, "weight":18, "rarity":"普通", "description":"特殊能力なし。"},
 	"バトルシールド": {"type":"shield", "power":11, "marks":12, "min":1, "weight":16, "rarity":"普通", "half_chance":0.1, "description":"10%の確率で受けるダメージを半減。"},
-	"ライオットシールド": {"type":"shield", "power":3, "marks":5, "min":1, "weight":6, "rarity":"少しレア", "ranged_guard":true, "description":"普通の飛び道具を防ぐ。盾を貫通する粉には無効。"},
+	"ライオットシールド": {"type":"shield", "power":3, "marks":5, "min":1, "weight":6, "rarity":"少しレア", "ranged_guard":true, "description":"飛び道具と、普通の盾を貫通するきなこの粉を防ぐ。"},
 	"パイナップルンの盾": {"type":"shield", "power":4, "marks":4, "min":1, "weight":16, "rarity":"普通", "thorns":true, "description":"攻撃相手に受けたダメージの半分を跳ね返す。"},
 	"ずんだの盾": {"type":"shield", "power":8, "marks":9, "min":3, "weight":14, "rarity":"普通", "grit":0.25, "description":"HPが2以上なら致死ダメージに25%で踏ん張る。"},
 	"あんこの盾": {"type":"shield", "power":10, "marks":6, "min":3, "weight":14, "rarity":"普通", "resist":["anko"], "factor":[1,2], "description":"あんこもち系からのダメージを半減。"},
