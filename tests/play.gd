@@ -70,9 +70,26 @@ func maps():
 			check(e.kind in allowed, "table floor %d: %s" % [f, e.kind])
 			check(game.s.walk.has(e.pos) or (game.s.water.has(e.pos) and Monsters.MONSTERS[e.kind].get("swim",false)), "spawn on usable terrain")
 	check(Monsters.roster(1) == ["ずんだもち","ずんだもち中","きなこもち","くさー"], "roster 1")
-	check("やまー子分" in Monsters.roster(4) and not "ドリンク" in Monsters.roster(6), "roster names")
+	check("やまー子分" in Monsters.roster(4) and "ドリンク" in Monsters.roster(6), "updated roster names")
 	check(Monsters.roster(17) == ["緑猫","エンスト"] and "餅魚" in Monsters.roster(18), "completed roster and deep roster")
 	print("100 maps + tables checked")
+
+## An explicit open training room for combat/input regressions; generation is tested separately.
+func training_room(g):
+	var s: Dictionary = g.s
+	s.walk.clear()
+	s.water.clear()
+	s.rooms.clear()
+	s.items.clear()
+	s.enemies.clear()
+	g.nav_cache.clear()
+	for x in range(1,28):
+		for y in range(1,16):
+			var p:=Vector2i(x,y)
+			s.walk[p]=true
+			s.rooms[p]=0
+	s.pos=Vector2i(6,6)
+	s.stairs=Vector2i(21,8)
 
 func fight(g, kind: String, at: Vector2i) -> Dictionary:
 	g.s.enemies.clear()
@@ -86,6 +103,7 @@ func monsters():
 	g.spread = false
 	g.rng.seed = 390572
 	g.start(3)
+	training_room(g)
 	var s = g.s
 	# レベルとHP：Lv1=15、以後+3。
 	check(s.max_hp == 15 and s.hp == 15, "lv1 hp")
@@ -130,8 +148,9 @@ func monsters():
 				wall = c + d
 	if wall.x >= 0:
 		e = fight(g, "スイルン", wall)
-		g.end_turn()
-		check(g.distance(e.pos, s.pos) == 1, "float through wall")
+		# A corridor monster no longer knows an unseen player two tiles away. Test only traversal here.
+		g.approach(e,s.pos,g.nav(s.pos))
+		check(g.distance(e.pos, s.pos) == 1, "float through wall toward known destination")
 
 	# ローン：背後に仲間がいると、地面を潜ってプレイヤーの反対側へ。
 	s.pos = s.stairs
@@ -192,6 +211,7 @@ func walk_anim():
 	# 押しっぱなしで歩くとき、マスの間で止まらずに進む。
 	var g = app.game
 	g.start(14)
+	training_room(g)
 	g.s.enemies.clear()
 	g.s.items.clear()
 	var start = g.s.pos
@@ -222,6 +242,7 @@ func run():
 	var g = app.game
 	g.spread = false
 	g.start(14)
+	training_room(g)
 	app.art.queue_redraw()
 	await shot("dungeon")
 	var s = g.s
@@ -314,10 +335,11 @@ func run():
 	check(app.game.suspend() and app.game.read_save(save_file).hp==6,"overwrite")
 	app.game.s.hp=1
 	tap(KEY_J)
-	check(app.mode=="dead" and not app.game.has_save(),"death")
-	tap(KEY_J)
-	tap(KEY_J)
-	check(app.mode=="play" and app.game.s.floor==1 and app.game.s.hp==15,"restart")
+	check(app.mode=="play" and app.game.s.area=="field" and not app.game.has_save(),"death returns outside")
+	for i in 5:
+		tap(KEY_E)
+		app.finish_walk()
+	check(app.mode=="play" and app.game.s.floor==1 and app.game.s.hp==15,"re-enter from field")
 	await create_timer(.25).timeout
 	print("INPUT / COMBAT / STAIRS / SAVE failures=",failures)
 	quit(1 if failures else 0)

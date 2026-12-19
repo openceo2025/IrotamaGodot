@@ -21,7 +21,7 @@ const CATALOG := {
 	"ずんだの盾": {"type":"shield", "power":8, "marks":9, "min":3, "weight":14, "rarity":"普通", "grit":0.25, "description":"HPが2以上なら致死ダメージに25%で踏ん張る。"},
 	"あんこの盾": {"type":"shield", "power":10, "marks":6, "min":3, "weight":14, "rarity":"普通", "resist":["anko"], "factor":[1,2], "description":"あんこもち系からのダメージを半減。"},
 	"うす": {"type":"shield", "power":15, "marks":5, "min":1, "weight":2, "rarity":"レア", "resist":["zunda","kinako","anko","bomb","soldier"], "factor":[2,3], "description":"3種の餅・爆弾・まんじゅう兵系からのダメージを2/3。"},
-	"まんじゅうの宝盾": {"type":"shield", "power":20, "marks":6, "min":1, "weight":0.35, "rarity":"超レア", "charge":true, "description":"3種の餅から計100ダメージ。最後の属性を15ターン帯びる。"},
+	"まんじゅうの宝盾": {"type":"shield", "power":20, "marks":6, "min":1, "weight":0.35, "rarity":"超レア", "charge":true, "description":"3種の餅から計50ダメージ。最後の属性を15ターン帯びる。"},
 	"色玉の盾": {"type":"shield", "power":20, "marks":10, "min":10, "weight":0.35, "rarity":"超レア", "orb_guard":true, "description":"3種の餅からのダメージを25%の確率で無効化。"},
 	"小さなまんじゅう": {"type":"food", "food":30, "heal":25, "min":1, "weight":40, "rarity":"とてもよく出る", "description":"満腹度30・HP25回復。"},
 	"まんじゅう": {"type":"food", "food":50, "heal":100, "min":1, "weight":28, "rarity":"よく出る", "description":"満腹度50・HP100回復。"},
@@ -35,9 +35,18 @@ const CATALOG := {
 	"すいみんまんじゅう": {"type":"food", "food":20, "status":"sleep", "turns":5, "min":1, "weight":7, "description":"満腹度20回復。5ターン眠る。"},
 	"保護のまんじゅう": {"type":"food", "food":50, "status":"protection", "turns":20, "min":1, "weight":5, "description":"満腹度50回復。20ターンの間、空腹以外のダメージを防ぐ。"},
 	"ワープまんじゅう": {"type":"food", "food":20, "status":"warp", "min":1, "weight":7, "description":"満腹度20回復。別の部屋の空いた床へ移動。"},
-	"きなこ": {"type":"shot", "damage":20, "range":20, "stack":6, "min":1, "weight":20, "rarity":"普通", "description":"射程20。最初の敵に固定20ダメージ。"},
-	"大きなきなこ": {"type":"shot", "damage":40, "range":40, "stack":6, "min":20, "weight":14, "description":"射程40。最初の敵に固定40ダメージ。"},
-	"くさ": {"type":"shot", "damage":30, "range":0, "pierce":true, "stack":4, "min":10, "weight":6, "rarity":"少しレア", "description":"ダンジョンの端まで壁と敵を貫通。固定30ダメージ。"},
+	"きなこ": {"type":"shot", "damage":10, "range":20, "stack":6, "min":1, "weight":20, "rarity":"普通", "description":"射程20。最初の敵に固定10ダメージ。"},
+	"大きなきなこ": {"type":"shot", "damage":20, "range":40, "stack":6, "min":20, "weight":14, "description":"射程40。最初の敵に固定20ダメージ。"},
+	"くさ": {"type":"shot", "damage":20, "range":0, "pierce":true, "stack":4, "min":10, "weight":6, "rarity":"少しレア", "description":"ダンジョンの端まで壁と敵を貫通。固定20ダメージ。"},
+	"魔法の結晶": {"type":"crystal", "crystal":"magic", "damage":15, "range":20, "stack":10, "min":1, "weight":18, "description":"当たった敵に固定15ダメージ。"},
+	"氷の結晶": {"type":"crystal", "crystal":"ice", "range":20, "stack":5, "min":1, "weight":18, "description":"敵を凍らせる。ダメージか場所替えで解けるが、命中から15ターンは鈍足。"},
+	"入れ替えの結晶": {"type":"crystal", "crystal":"swap", "range":20, "stack":6, "min":1, "weight":18, "description":"命中した敵と自分の位置を交換する。"},
+	"毒の結晶": {"type":"crystal", "crystal":"poison", "range":20, "stack":7, "min":10, "weight":12, "description":"敵を10ターン鈍足にする。毎ターン10ダメージ、計10回。"},
+	"炎の結晶": {"type":"crystal", "crystal":"flame", "range":20, "stack":8, "min":1, "weight":18, "description":"隣り合う敵・自分・NPC・仲間に延焼。20ダメージの後、5ダメージ×10ターン。"},
+	"ワープの結晶": {"type":"crystal", "crystal":"warp", "range":20, "stack":6, "min":1, "weight":18, "description":"衝突地点へワープ。壁や敵のマスには入らず、その手前に着地する。"},
+	"ずんだわな": {"type":"trap", "trap":"zunda", "uses":3, "min":1, "weight":16, "description":"置いて設置。踏んだ敵を食料のずんだもちに変える（3回）。"},
+	"きなこわな": {"type":"trap", "trap":"kinako", "uses":5, "min":6, "weight":12, "description":"置いて設置。踏んだ敵に固定50ダメージ（5回）。"},
+	"あんこわな": {"type":"trap", "trap":"anko", "uses":3, "min":15, "weight":12, "description":"置いて設置。踏んだ敵を永久鈍足にする。ボスは15ターン（3回）。"},
 	"バンドル": {"type":"bundle", "capacity":3, "retrieve":true, "min":1, "weight":13, "description":"道具を3つ出し入れできる。他のバンドルは入らない。"},
 	"大きなバンドル": {"type":"bundle", "capacity":6, "retrieve":true, "min":1, "weight":8, "description":"道具を6つ出し入れできる。他のバンドルは入らない。"},
 	"魔法のバンドル": {"type":"bundle", "capacity":4, "magic":true, "min":1, "weight":5, "description":"入れた道具が、レア度に関係なく別の道具に変化。"},
@@ -62,9 +71,8 @@ static func name_of(item: Dictionary) -> String:
 	if kind == "円": return "%d円" % item.amount
 	var data := spec(kind)
 	var type: String = data.get("type", "")
-	if not item.get("known", true):
-		return "未識別の剣" if type == "weapon" else "未識別の盾"
-	if type == "shot": return "%s ×%d" % [kind, item.count]
+	if not item.get("known", true) and type in ["weapon","shield"]: return kind
+	if type in ["shot","crystal"]: return "%s ×%d" % [kind, item.count]
 	if type == "bundle": return "%s [%d/%d]" % [kind, item.used, data.capacity]
 	var plus: int = item.get("plus", 0)
 	return "%s%+d" % [kind, plus] if plus != 0 else kind
@@ -73,7 +81,7 @@ static func make(kind: String, amount := 0) -> Dictionary:
 	var data := spec(kind)
 	match data.get("type", ""):
 		"weapon", "shield": return {"kind":kind, "plus":amount}
-		"shot": return {"kind":kind, "count":amount if amount > 0 else data.stack}
+		"shot", "crystal": return {"kind":kind, "count":amount if amount > 0 else data.stack}
 		"bundle": return {"kind":kind, "contents":[], "used":0}
 	return {"kind":kind}
 
@@ -94,13 +102,12 @@ static func random_floor_item(rng: RandomNumberGenerator, floor_number: int, cat
 	if weights.is_empty(): return {}
 	return floor_instance(rng, weights.keys()[-1], floor_number)
 
-static func floor_instance(rng: RandomNumberGenerator, kind: String, floor_number: int) -> Dictionary:
+static func floor_instance(rng: RandomNumberGenerator, kind: String, _floor_number: int) -> Dictionary:
 	var item := make(kind)
 	if slot_of(item) != "":
-		if floor_number >= 3:
-			var roll := rng.randf()
-			item.plus = 2 if floor_number >= 5 and roll < .04 else (1 if roll < .14 else (-1 if roll < .16 else 0))
-			if rng.randf() < .20: item.known = false
+		var roll := rng.randi_range(0,99)
+		item.plus = 0 if roll < 65 else (1 if roll < 85 else (2 if roll < 95 else 3))
+		item.known = false
 	return item
 
 static func magic_result(rng: RandomNumberGenerator, original: Dictionary) -> Dictionary:
@@ -119,7 +126,7 @@ static func valid(item: Variant, nested := false, ground := false) -> bool:
 	if data.is_empty() or not item.get("known", true) is bool: return false
 	match data.type:
 		"weapon", "shield": return item.get("plus") is int
-		"shot": return item.get("count") is int and item.count > 0
+		"shot", "crystal": return item.get("count") is int and item.count > 0
 		"bundle":
 			if nested or not item.get("contents") is Array or not item.get("used") is int: return false
 			if item.used < item.contents.size() or item.used > data.capacity: return false
@@ -127,5 +134,5 @@ static func valid(item: Variant, nested := false, ground := false) -> bool:
 			for content in item.contents:
 				if not valid(content, true): return false
 			return true
-		"food": return true
+		"food", "trap": return true
 	return false

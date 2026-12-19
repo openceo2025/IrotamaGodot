@@ -69,8 +69,8 @@ func catalog():
 		["カエスト",110,36,24,700],["セン",10,60,60,1000],["餅魚",26,40,9,600],["スリープキャット",100,20,40,300]]:
 		var m: Dictionary = Monsters.MONSTERS[row[0]]
 		eq([m.hp,m.atk,m.def,m.xp],row.slice(1),row[0]+" stats")
-	eq(Monsters.MONSTERS.size(),50,"fifty complete stat blocks")
-	eq(Monsters.PENDING.size(),38,"unfinished rows preserved")
+	eq(Monsters.MONSTERS.size(),56,"complete stat blocks from the updated table")
+	eq(Monsters.PENDING.size(),32,"unfinished rows preserved")
 	eq(Monsters.PENDING["上級まんじゅう兵の亡骸"].moves,12,"literal upper-soldier speed")
 	eq(Monsters.PENDING["上級まんじゅう兵の亡骸"].attacks,1,"literal upper-soldier attack limit")
 	eq(Monsters.PENDING["赤ローン"].attacks,2,"incomplete red dragon attack limit")
@@ -162,8 +162,9 @@ func weapon_and_food():
 		g.attack()
 	eq(s.sword_kills.kinako,3,"sword kinako progress")
 	e = one(g,"きなこもち大",Vector2i(3,0))
+	e.atk = 0 # Test the sword aura, not a lethal countershot from a later-floor monster.
 	g.attack()
-	eq(e.hp,e.max_hp-20,"sword kinako launches fixed free powder")
+	eq(e.hp,e.max_hp-10,"sword kinako launches fixed free powder")
 	for i in 3:
 		e = one(g,"あんこもち")
 		e.hp = 1
@@ -214,7 +215,7 @@ func weapon_and_food():
 	s.hp = s.max_hp
 	e = one(g,"ずんだもち大",Vector2i(3,0))
 	g.attack()
-	eq(e.hp,e.max_hp-20,"food kinako projectile")
+	eq(e.hp,e.max_hp-10,"food kinako projectile")
 	eq(g.receive_damage(30,e,"melee"),20,"anko food reduces to 2/3")
 	s.bag = [Items.make("ワープまんじゅう")]
 	s.enemies.clear()
@@ -271,10 +272,10 @@ func shield_and_status():
 	s.hp = s.max_hp
 	var treasure: Dictionary = g.gear_item("盾")
 	g.receive_damage(30,z,"melee")
-	g.receive_damage(69,a,"melee")
-	eq([treasure.charge,g.treasure_element(treasure)],[99,""],"treasure not active below 100")
+	g.receive_damage(19,a,"melee")
+	eq([treasure.charge,g.treasure_element(treasure)],[49,""],"treasure not active below 50")
 	g.receive_damage(1,k,"powder")
-	eq([treasure.charge,g.treasure_element(treasure)],[0,"kinako"],"100 crossing hit sets element")
+	eq([treasure.charge,g.treasure_element(treasure)],[0,"kinako"],"50 crossing hit sets element")
 	hp = z.hp
 	g.receive_damage(20,z,"melee")
 	eq(z.hp,hp-10,"kinako treasure reflection")
@@ -320,20 +321,20 @@ func shots_and_enemies():
 	s.bag = [Items.make("きなこ",2),Items.make("大きなきなこ",2),Items.make("くさ",2)]
 	var e := one(g,"ずんだもち超",Vector2i(20,0))
 	g.shoot(0)
-	eq([e.hp,s.bag[0].count],[380,1],"normal projectile 20 tiles fixed damage")
+	eq([e.hp,s.bag[0].count],[390,1],"normal projectile 20 tiles fixed damage")
 	e = one(g,"ずんだもち超",Vector2i(21,0))
 	g.shoot(0)
 	eq(e.hp,400,"normal projectile has range 20")
 	eq(s.bag.size(),2,"consumed stack removed")
 	e = one(g,"ずんだもち超",Vector2i(25,0))
 	g.shoot(0)
-	eq(e.hp,360,"big kinako reaches 25 and fixed damage")
+	eq(e.hp,380,"big kinako reaches 25 and fixed damage")
 	e = one(g,"ずんだもち超",Vector2i(2,0))
 	var beyond: Dictionary = g.spawn("きなこもち超",s.pos+Vector2i(30,0))
 	s.walk.erase(s.pos+Vector2i(1,0))
 	s.walk.erase(s.pos+Vector2i(6,0))
 	g.shoot(1)
-	eq([e.hp,beyond.hp],[370,270],"grass pierces two walls and two enemies")
+	eq([e.hp,beyond.hp],[380,280],"grass pierces two walls and two enemies")
 	s.walk[s.pos+Vector2i(1,0)] = true
 	e = one(g,"ハージーキー",Vector2i(2,0))
 	g.shoot(1)
@@ -394,8 +395,8 @@ func shots_and_enemies():
 	g.end_turn()
 	eq(soldier.pos,s.pos+Vector2i.RIGHT,"pending soldier scheduler can travel eleven cells")
 	eq(s.hp,before_hp-g.hit_damage(10,g.defense()),"12-action fixture attacks only once")
-	for row in [["きなこもち","きなこ",6,31,69],["きなこもち中","きなこ",6,31,69],
-		["きなこもち大","大きなきなこ",12,31,69],["きなこもち超","大きなきなこ",12,31,69],
+	for row in [["きなこもち","きなこ",6,0,12],["きなこもち中","きなこ",6,0,12],
+		["きなこもち大","大きなきなこ",6,0,12],["きなこもち超","大きなきなこ",6,0,12],
 		["くさー","くさ",6,2,22],["食虫くさー","くさ",6,2,22]]:
 		var drops := 0
 		for i in 200:
@@ -420,7 +421,7 @@ func bundles_and_save():
 	eq([s.bag[-1].plus,s.bag[0].used],[2,0],"removing restores capacity")
 	s.bag = [Items.make("識別のバンドル"),{"kind":"ロングスピア","plus":1,"known":false}]
 	s.gear["剣"] = -1
-	eq(g.item_name(s.bag[1]),"未識別の剣","unknown weapon UI name")
+	eq(g.item_name(s.bag[1]),"ロングスピア","unknown weapon shows species, not enhancement")
 	expect(g.put_bundle(0,1),"identify put")
 	eq(g.item_name(s.bag[0].contents[0]),"ロングスピア+1","identify reveals name and enhancement")
 	expect(not g.get_bundle(0,0),"identify cannot retrieve directly")
@@ -470,7 +471,7 @@ func bundles_and_save():
 	var file := FileAccess.open(test_save,FileAccess.WRITE)
 	file.store_var(legacy)
 	file.close()
-	expect(g2.resume_run() and g2.s.version==3 and not g2.s.rooms.is_empty(),"v2 save conversion")
+	expect(g2.resume_run() and g2.s.version==Run.VERSION and not g2.s.rooms.is_empty(),"v2 save conversion")
 	eq([g2.attack_power(),g2.defense()],[11,6],"legacy generic weapon and shield keep power")
 	var legacy1 := legacy.duplicate(true)
 	legacy1.version = 1
@@ -481,7 +482,7 @@ func bundles_and_save():
 	file = FileAccess.open(test_save,FileAccess.WRITE)
 	file.store_var(legacy1)
 	file.close()
-	expect(g2.resume_run() and g2.s.version==3,"v1 save conversion")
+	expect(g2.resume_run() and g2.s.version==Run.VERSION,"v1 save conversion")
 
 func tap(key: Key):
 	var ev := InputEventKey.new()
@@ -519,6 +520,8 @@ func entrypoint():
 	tap(KEY_J)
 	eq(app.mode,"play","main.tscn title to play")
 	var g: RefCounted = app.game
+	eq(g.s.area,"field","start outdoors before the inventory fixture")
+	g.start(50)
 	var s: Dictionary = g.s
 	s.enemies.clear()
 	s.items.clear()
@@ -539,7 +542,7 @@ func entrypoint():
 	open_item(2)
 	tap(KEY_J)
 	eq(app.mode,"bundle_put","put opens filter")
-	eq(app.choices(),["きなこ ×1","未識別の盾","戻る"],"excludes equipment and bundles")
+	eq(app.choices(),[g.item_name(s.bag[1]),"鉄の盾","戻る"],"excludes equipment and bundles, conceals true ammo name and enhancement")
 	tap(KEY_S)
 	tap(KEY_J)
 	eq(s.bag[2].contents[0].kind,"鉄の盾","identifies through input UI")

@@ -2,12 +2,14 @@ extends RefCounted
 
 const Monsters = preload("res://monsters.gd")
 const Items = preload("res://items.gd")
+const InventoryRules = preload("res://inventory_rules.gd")
+const Expedition = preload("res://expedition.gd")
 const SIZE := Vector2i(39, 27)
 const DIRS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1,1), Vector2i(-1,1), Vector2i(-1,-1), Vector2i(1,-1)]
 const CARDINALS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const SLOTS := ["剣", "盾"]
-const VERSION := 3
+const VERSION := 4
 const BAG_LIMIT := 20
 const BASE_HP := 15
 const HP_PER_LEVEL := 3
@@ -15,11 +17,10 @@ const BASE_STRENGTH := 8
 const SIGHT := 12
 const ELEMENTS := ["zunda", "kinako", "anko"]
 const ELEMENT_NAMES := {"zunda":"ずんだ", "kinako":"きなこ", "anko":"あんこ"}
-const TREASURE_SHIELD_THRESHOLD := 100
+const TREASURE_SHIELD_THRESHOLD := 50
 const TREASURE_SHIELD_TURNS := 15
 ## 指定のない防御上昇値。調整はこの定数だけで済む。
 const TREASURE_SHIELD_ANKO_DEFENSE := 8
-const RIOT_BLOCKS_POWDER := true
 const XP_TABLE := [0, 10, 30, 60, 100, 150, 230, 330, 470, 670, 950, 1350, 1900, 2600, 3500,
 	4600, 6000, 7700, 9800, 12500, 16000, 20500, 26000, 33000, 42000, 53000, 66000, 82000, 100000, 120000]
 var s: Dictionary = {}
@@ -28,8 +29,11 @@ var save_path := "user://adventure.sav"
 var rng := RandomNumberGenerator.new()
 ## ダメージの乱数幅（テストでは false にして固定値にする）
 var spread := true
+var dungeon_rules := Expedition.RULES.duplicate(true)
+var nav_cache := {}
 ## 画面演出用：このターンに起きた飛び道具など
 var effects := []
+var inventory_rules := InventoryRules.new()
 
 func _init():
 	rng.randomize()
@@ -44,100 +48,126 @@ static func xp_for(level: int) -> int:
 static func spec(enemy: Dictionary) -> Dictionary:
 	return Monsters.MONSTERS.get(enemy.kind, Monsters.PENDING.get(enemy.kind, {}))
 
-static func item_name(item: Dictionary) -> String:
-	return Items.name_of(item)
+func item_name(item: Dictionary) -> String:
+	return inventory_rules.display(s,item)
 
-static func item_details(item: Dictionary) -> String:
-	if not item.get("known",true): return "未識別。装備するか、識別のバンドルに入れるとわかる。"
+func item_known(item: Dictionary) -> bool:
+	return InventoryRules.known(s,item)
+
+func item_color(item: Dictionary) -> String:
+	return InventoryRules.color(s,item)
+
+func identify_item(item: Dictionary):
+	InventoryRules.identify(s,item)
+
+func name_item(index: int, text: String) -> bool:
+	return index >= 0 and index < s.bag.size() and InventoryRules.assign(s,s.bag[index],text)
+
+func item_details(item: Dictionary) -> String:
+	if not item_known(item):
+		if Items.slot_of(item) != "":
+			return "強化値は未識別。装備すると、この道具の強化値がわかる。"
+		return "未識別。見た目や使った効果を手がかりに、自分で名前をつけられる。"
 	var data := Items.spec(item.kind)
 	var prefix := ""
 	if Items.slot_of(item) != "":
 		prefix = "%s %+d　印 %d　" % ["攻撃" if data.type=="weapon" else "防御", data.power + item.get("plus",0), data.marks]
 	return prefix + data.get("description","")
 
-func start(seed_value: int = randi()):
+## start() is the direct-floor entry for deterministic fixtures. Normal new adventures begin outdoors.
+func start(seed_value: int = randi(), on_field := false):
+	rng.seed = seed_value ^ 0x726f6775
 	s = {"version": VERSION, "floor": 1, "level": 1, "xp": 0, "hp": BASE_HP, "max_hp": BASE_HP,
 		"food": 1000, "max_food": 1000, "hunger_fraction": 0, "atk": 4, "def": 1, "turns": 0, "regen": 0, "gold": 0,
 		"strength": BASE_STRENGTH, "max_strength": BASE_STRENGTH, "fast_phase": 0, "shot_kind": "",
 		"conditions": {}, "timed": {}, "floor_status": {}, "sword_kills": {},
-		"bag": [], "gear": {"剣": -1, "盾": -1}, "face": Vector2i.DOWN, "seed": seed_value, "next_id": 1}
+		"bag": [], "gear": {"剣": -1, "盾": -1}, "face": Vector2i.DOWN, "seed": seed_value, "next_id": 1,
+		"world_seed":seed_value,"identity_seed":seed_value,"rng_state":rng.state,"dungeon_id":"まんじゅうの洞窟"}
 	effects.clear()
+	nav_cache.clear()
+	if on_field:
+		Expedition.build_field(s)
+		note = "風の吹く野原。北東の洞窟に入ると冒険が始まる。"
+	else:
+		generate()
+		note = "まんじゅうの洞窟へようこそ。奥にある階段を探そう！"
+
+func start_field(seed_value: int = randi()):
+	start(seed_value,true)
+
+func enter_cave() -> bool:
+	if s.get("area","dungeon")!="field" or s.pos!=s.stairs: return false
+	s.area = "dungeon"
+	s.floor = 1
 	generate()
-	note = "まんじゅうの洞窟へようこそ。奥にある階段を探そう！"
+	note = "洞窟に足を踏み入れた。地下1階・%s。" % s.biome
+	return true
 
 func spawn(kind: String, pos: Vector2i) -> Dictionary:
 	var m: Dictionary = Monsters.MONSTERS[kind]
-	var e := {"id": s.next_id, "kind": kind, "pos": pos, "hp": m.hp, "max_hp": m.hp,
-		"atk": m.atk, "def": m.def, "conditions": {}}
+	var e := {"id":s.next_id, "kind":kind, "pos":pos, "hp":m.hp, "max_hp":m.hp,
+		"atk":m.atk,"def":m.def,"conditions":{}}
 	s.next_id += 1
 	s.enemies.append(e)
 	return e
 
 func generate():
 	var gen := RandomNumberGenerator.new()
+	var rule := Expedition.rules(s.get("dungeon_id","まんじゅうの洞窟"),s.floor,dungeon_rules)
 	gen.seed = s.seed
 	s.seed = gen.randi()
+	if rule.has("fixed_seed"): gen.seed = int(rule.fixed_seed) ^ (s.floor * 7919)
+	s.area = "dungeon"
+	s.biome = Expedition.biome_at(s.floor,s.world_seed)
+	s.obscured = rule.get("obscured",false)
+	s.floor_turns = 0
+	s.scent = []
+	s.scent_step = 0
+	s.traps = {}
+	s.npcs = []
+	s.allies = []
 	s.walk = {}
 	s.rooms = {}
 	s.water = {}
 	s.items = {}
 	s.enemies = []
-	var centers := []
-	for row in 3:
-		for col in 3:
-			var c := Vector2i(6 + col*13 + gen.randi_range(-1,1), 4 + row*9 + gen.randi_range(-1,1))
-			var rx := gen.randi_range(3, 4)
-			var ry := gen.randi_range(2, 3)
-			for y in range(maxi(1,c.y-ry), mini(SIZE.y-1, c.y+ry+1)):
-				for x in range(c.x-rx, c.x+rx+1):
-					s.walk[Vector2i(x,y)] = true
-					s.rooms[Vector2i(x,y)] = row*3+col
-			var left := col > 0
-			var up := row > 0
-			if left and up:
-				match gen.randi_range(0, 3):
-					0: left = false
-					1: up = false
-			if left: tunnel(centers[-1], c, true)
-			if up: tunnel(centers[-3], c, false)
-			centers.append(c)
-	s.pos = centers[0]
-	s.stairs = centers[-1]
-	if s.floor >= 18: add_channels(gen)
-	var free := []
-	for cell in s.walk:
-		if cell != s.stairs and distance(s.pos,cell) > 5:
-			free.append(cell)
-	var take_free := func(): return free.pop_at(gen.randi_range(0, free.size()-1))
-	# 1階の出発部屋で装備・食料の基本を試せる。以前の拾い方の導線を維持。
-	if s.floor == 1:
-		s.items[s.pos + Vector2i(2,0)] = Items.make("木の刃")
-		var starter_shield: Vector2i = s.pos + Vector2i(-1,-2)
-		if not s.walk.has(starter_shield): starter_shield = s.pos + Vector2i(-1,0)
-		s.items[starter_shield] = Items.make("木の盾")
-		s.items[s.pos + Vector2i(0,2)] = Items.make("小さなまんじゅう")
-	var categories := ["weapon", "shield", "food", "food", "shot", "bundle", "", ""]
-	for category in categories:
-		var item := Items.random_floor_item(gen, s.floor, category)
-		if not item.is_empty(): s.items[take_free.call()] = item
-	for i in gen.randi_range(1, 3):
-		s.items[take_free.call()] = {"kind": "円", "amount": gen.randi_range(20, 60) + s.floor * 15}
+	nav_cache.clear()
+	var groups := Expedition.carve(self,gen)
+	Expedition.choose_entrance_and_stairs(self,groups,gen)
+	if s.floor>=18: add_channels(gen)
+	var free: Array = s.walk.keys()
+	free.erase(s.stairs)
+	free.erase(s.pos)
+	var next_cell := func(): return free.pop_at(gen.randi_range(0,free.size()-1))
+	for category in ["weapon","shield","food","food","shot","bundle","crystal","trap","",""]:
+		var item := Items.random_floor_item(gen,s.floor,category)
+		if not item.is_empty() and not free.is_empty(): s.items[next_cell.call()] = item
+	for i in gen.randi_range(1,3):
+		if not free.is_empty(): s.items[next_cell.call()] = {"kind":"円","amount":gen.randi_range(20,60)+s.floor*15}
+	for i in mini(4+s.floor,12):
+		spawn_floor_enemy(gen)
+
+func spawn_floor_enemy(gen: RandomNumberGenerator) -> bool:
+	if s.area!="dungeon" or s.enemies.size()>=15: return false
 	var roster := Monsters.roster(s.floor)
-	for i in mini(5 + s.floor - 1, 12):
-		var kind: String = roster[gen.randi_range(0, roster.size()-1)]
-		var m: Dictionary = Monsters.MONSTERS[kind]
-		var p: Vector2i
-		if s.floor == 1 and i == 0:
-			p = s.pos + Vector2i(3,-1)
-		else:
-			var preferred := []
-			if m.get("flank", false):
-				preferred = free.filter(func(c): return not s.rooms.has(c))
-			elif m.get("swim", false):
-				preferred = s.water.keys().filter(func(c): return distance(c,s.pos) > 5 and enemy_at(c).is_empty())
-			p = take_free.call() if preferred.is_empty() else preferred[gen.randi_range(0, preferred.size()-1)]
-			free.erase(p)
-		spawn(kind, p)
+	if roster.is_empty(): return false
+	var kind: String = roster[gen.randi_range(0,roster.size()-1)]
+	var m: Dictionary = Monsters.MONSTERS[kind]
+	var cells: Array = s.walk.keys()
+	if m.get("swim",false): cells.append_array(s.water.keys())
+	var occupied := {s.pos:true,s.stairs:true}
+	for actor in s.enemies + s.npcs + s.allies: occupied[actor.pos] = true
+	var valid := []
+	var preferred := []
+	for c in cells:
+		if occupied.has(c) or s.items.has(c) or s.traps.has(c) or distance(c,s.pos)<4: continue
+		valid.append(c)
+		if (m.get("flank",false) and not s.rooms.has(c)) or (m.get("swim",false) and s.water.has(c)):
+			preferred.append(c)
+	if valid.is_empty(): return false
+	var pool: Array = valid if preferred.is_empty() else preferred
+	spawn(kind,pool[gen.randi_range(0,pool.size()-1)])
+	return true
 
 func add_channels(gen: RandomNumberGenerator):
 	# 水路は床を置換せず、部屋の岸に沿って壁の中に作る。通行可能な陸路は変わらない。
@@ -195,7 +225,34 @@ func gear_bonus(slot: String) -> int:
 	return Items.spec(item.kind).power + item.get("plus", 0) if not item.is_empty() else 0
 
 func is_equipped(index: int) -> bool:
-	return index in s.gear.values()
+	if index < 0 or index >= s.bag.size(): return false
+	return index in s.gear.values() or s.bag[index].kind == s.get("ammo_equipped","")
+
+func ready_ammo(index: int) -> bool:
+	if index < 0 or index >= s.bag.size() or not Items.type_of(s.bag[index]) in ["shot","crystal"]: return false
+	var kind: String = s.bag[index].kind
+	s.ammo_equipped = "" if s.get("ammo_equipped","") == kind else kind
+	if s.ammo_equipped != "": s.shot_kind = kind
+	return true
+
+func bag_rank(index: int) -> int:
+	if index == s.gear.get("剣",-1): return 0
+	if index == s.gear.get("盾",-1): return 1
+	if s.bag[index].kind == s.get("ammo_equipped",""): return 2
+	return {"weapon":3,"shield":4,"shot":5,"crystal":6,"bundle":7,"food":8,"trap":9}.get(Items.type_of(s.bag[index]),10)
+
+## 並べ替え前の番号を預かり、装備と現在選択中の同一「個体」を追いかける。
+func sort_bag(selected := 0) -> int:
+	var order := range(s.bag.size())
+	order.sort_custom(func(a,b):
+		var ar := bag_rank(a); var br := bag_rank(b)
+		return a < b if ar == br else ar < br)
+	var sorted := []
+	for i in order: sorted.append(s.bag[i])
+	for slot in SLOTS:
+		if s.gear[slot] >= 0: s.gear[slot] = order.find(s.gear[slot])
+	s.bag = sorted
+	return maxi(0,order.find(selected))
 
 func attack_power() -> int:
 	var base := maxi(1, s.atk + s.strength - BASE_STRENGTH + gear_bonus("剣"))
@@ -237,17 +294,23 @@ func can_act() -> bool:
 	return true
 
 func add_bag(item: Dictionary) -> bool:
-	if Items.type_of(item) == "shot":
+	var type := Items.type_of(item)
+	if type in ["shot","crystal"]:
 		for stack in s.bag:
 			if stack.kind == item.kind:
 				stack.count += item.count
+				if type == "shot" or item.get("known",false): identify_item(stack)
 				return true
 	if s.bag.size() >= BAG_LIMIT: return false
 	s.bag.append(item)
+	# 通常の飛び道具と味方罠は手に取るとわかる。結晶・特殊食と容器には個別の識別ルール。
+	# 満杯では戻るため、拾えなかった道具までわかってしまうことはない。
+	if type in ["shot","trap"]: identify_item(item)
 	return true
 
 func remove_bag(index: int) -> Dictionary:
 	var item: Dictionary = s.bag.pop_at(index)
+	if item.kind == s.get("ammo_equipped",""): s.ammo_equipped = ""
 	for slot in SLOTS:
 		if s.gear[slot] == index: s.gear[slot] = -1
 		elif s.gear[slot] > index: s.gear[slot] -= 1
@@ -258,14 +321,13 @@ func take() -> bool:
 		note = "足元には何もない。"
 		return false
 	var item: Dictionary = s.items[s.pos]
-	var label := item_name(item)
 	if item.kind == "円":
 		s.gold += item.amount
 	elif not add_bag(item):
 		note = "持ち物がいっぱいだ。"
 		return false
 	s.items.erase(s.pos)
-	note = label + "を拾った。"
+	note = item_name(item) + "を拾った。"
 	return true
 
 func equip(index: int) -> bool:
@@ -281,7 +343,7 @@ func equip(index: int) -> bool:
 	if not remove and slot == "剣" and Items.spec(item.kind).get("two_handed",false) and s.gear["盾"] >= 0:
 		s.gear["盾"] = -1
 		say("盾を外した。")
-	item.erase("known")
+	if not remove: identify_item(item)
 	s.gear[slot] = -1 if remove else index
 	say(item_name(item) + ("を外した。" if remove else "を装備した！"))
 	end_turn()
@@ -290,9 +352,14 @@ func equip(index: int) -> bool:
 func move(d: Vector2i, dash: bool) -> bool:
 	if not can_act(): return false
 	s.face = d
-	if not passable(s.pos,d) or not enemy_at(s.pos+d).is_empty(): return false
+	if not passable(s.pos,d) or not enemy_at(s.pos+d).is_empty() or extra_actor_at(s.pos+d): return false
+	var departed: Vector2i = s.pos
 	s.pos += d
 	note = ""
+	if s.get("area") == "field": return true
+	s.scent_step += 1
+	s.scent.append({"pos":departed,"step":s.scent_step})
+	if s.scent.size()>4: s.scent.pop_front()
 	if s.items.has(s.pos):
 		if dash: note = "足元に%sがある。I → 足元 で拾える。" % item_name(s.items[s.pos])
 		else: take()
@@ -308,6 +375,7 @@ func eat(index: int) -> bool:
 		note = "別の部屋にワープできる場所がない。"
 		return false
 	remove_bag(index)
+	identify_item(item)
 	note = "%sを食べた。" % item.kind
 	s.food = mini(s.max_food, s.food + data.food*10)
 	s.conditions.erase("空腹")
@@ -341,22 +409,28 @@ func warp_targets() -> Array:
 	var origin: int = s.rooms.get(s.pos,-1)
 	var targets := []
 	for p in s.rooms:
-		if s.rooms[p] != origin and p != s.stairs and p != s.pos and enemy_at(p).is_empty():
+		if s.rooms[p] != origin and p != s.stairs and p != s.pos and enemy_at(p).is_empty() and not extra_actor_at(p):
 			targets.append(p)
 	return targets
 
 func drop_bag(index: int) -> bool:
-	if not can_act(): return false
+	if not can_act() or index < 0 or index >= s.bag.size(): return false
 	if is_equipped(index):
 		note = "置く前に装備を外そう。"
 		return false
-	if s.items.has(s.pos) or s.pos == s.stairs:
+	if s.items.has(s.pos) or s.get("traps",{}).has(s.pos) or s.pos == s.stairs:
 		note = "足元に道具を置けない。"
 		return false
 	var item := remove_bag(index)
-	s.items[s.pos] = item
-	note = "%sを置いた。" % item_name(item)
-	end_turn()
+	var label := item_name(item)
+	if Items.type_of(item) == "trap":
+		if not s.has("traps"): s.traps = {}
+		s.traps[s.pos] = {"kind":item.kind, "uses":Items.spec(item.kind).uses}
+		note = "%sを設置した。敵が踏むまで作動しない。" % label
+	else:
+		s.items[s.pos] = item
+		note = "%sを置いた。" % label
+	end_turn(Items.type_of(item) == "trap")
 	return true
 
 func can_store(bundle: Dictionary) -> bool:
@@ -371,20 +445,44 @@ func storable_indices(bundle_index: int) -> Array:
 	return result
 
 func put_bundle(bundle_index: int, item_index: int) -> bool:
-	if not can_act(): return false
-	if not item_index in storable_indices(bundle_index):
-		note = "いっぱいか、入れられない道具だ。装備品は外してから。"
-		return false
+	return put_bundle_many(bundle_index,[item_index])
+
+## 挿入の順序（合成のベース）を保ち、すべて検証してから一括で1ターンだけ進める。
+func put_bundle_many(bundle_index: int, indices: Array) -> bool:
+	if bundle_index < 0 or bundle_index >= s.bag.size() or Items.type_of(s.bag[bundle_index]) != "bundle": return false
 	var bundle: Dictionary = s.bag[bundle_index]
+	if indices.is_empty() or indices.size() > Items.spec(bundle.kind).capacity - bundle.used:
+		note = "残りの容量を確認しよう。"
+		return false
+	var allowed := storable_indices(bundle_index)
+	var pending := []
+	var unique := {}
+	for i in indices:
+		if not i is int or not i in allowed or unique.has(i):
+			note = "入れられない道具だ。装備品は外してから。"
+			return false
+		unique[i] = true
+		pending.append(s.bag[i])
+	if not can_act(): return false
+	var descending := indices.duplicate()
+	descending.sort(); descending.reverse()
+	for i in descending: remove_bag(i)
+	for item in pending: apply_bundle_insert(bundle,item)
+	if pending.size() > 1: say("%d個の道具をまとめて入れた。" % pending.size())
+	end_turn()
+	return true
+
+func apply_bundle_insert(bundle: Dictionary, stored: Dictionary):
 	var data := Items.spec(bundle.kind)
-	var item := remove_bag(item_index)
+	var item := stored
 	var original := item_name(item)
 	bundle.used += 1
 	var combined := false
 	if data.get("magic",false):
 		item = Items.magic_result(rng, item)
+		if Items.slot_of(item) != "": item.known = false
 	elif data.get("identify",false):
-		item.erase("known")
+		identify_item(item)
 	elif data.get("merge",false) and Items.slot_of(item) != "":
 		for base in bundle.contents:
 			if Items.slot_of(base) == Items.slot_of(item):
@@ -397,8 +495,6 @@ func put_bundle(bundle_index: int, item_index: int) -> bool:
 		note = "%sを入れた。" % original
 		if data.get("magic",false) or data.get("identify",false):
 			say("%sになった。" % item_name(item))
-	end_turn()
-	return true
 
 func get_bundle(bundle_index: int, item_index: int) -> bool:
 	if not can_act(): return false
@@ -420,8 +516,7 @@ func get_bundle(bundle_index: int, item_index: int) -> bool:
 func free_drop_cells(at: Vector2i) -> Array:
 	var cells := []
 	for p in s.walk:
-		if p != s.stairs and not s.items.has(p) and enemy_at(p).is_empty():
-			cells.append(p)
+		if can_land_item(p): cells.append(p)
 	cells.sort_custom(func(a: Vector2i,b: Vector2i): return distance(at,a) < distance(at,b))
 	return cells
 
@@ -429,7 +524,9 @@ func pry_bundle(bundle_index: int) -> bool:
 	if not can_act(): return false
 	var bundle: Dictionary = s.bag[bundle_index]
 	var data := Items.spec(bundle.kind)
-	if data.type != "bundle" or data.get("retrieve",false): return false
+	if data.type != "bundle" or data.get("retrieve",false):
+		note = "このバンドルはこじ開けずに取り出せる。"
+		return false
 	var spots := free_drop_cells(s.pos)
 	if bundle.contents.size() > spots.size():
 		note = "道具を置くための床が足りない。"
@@ -437,7 +534,7 @@ func pry_bundle(bundle_index: int) -> bool:
 	remove_bag(bundle_index)
 	for index in bundle.contents.size():
 		s.items[spots[index]] = bundle.contents[index]
-	note = "%sをこじ開けた。中身が地面に落ちた！" % bundle.kind
+	note = "%sをこじ開けた。中身が地面に落ちた！" % item_name(bundle)
 	end_turn()
 	return true
 
@@ -473,57 +570,291 @@ func attack() -> bool:
 
 func selected_shot() -> int:
 	var fallback := -1
+	var last := -1
 	for i in s.bag.size():
-		if Items.type_of(s.bag[i]) != "shot": continue
-		if s.bag[i].kind == s.shot_kind: return i
+		if not Items.type_of(s.bag[i]) in ["shot","crystal"]: continue
+		if s.bag[i].kind == s.get("ammo_equipped",""): return i
+		if s.bag[i].kind == s.shot_kind: last = i
 		if fallback == -1: fallback = i
-	return fallback
+	return last if last != -1 else fallback
 
 func shoot(index := -1) -> bool:
 	if not can_act(): return false
 	if index < 0: index = selected_shot()
-	if index < 0 or index >= s.bag.size() or Items.type_of(s.bag[index]) != "shot":
-		note = "撃てる道具を持っていない。I → 持ち物 で確認できる。"
+	if index < 0 or index >= s.bag.size() or not Items.type_of(s.bag[index]) in ["shot","crystal"]:
+		note = "撃てる道具を持っていない。"
 		return false
+	return launch_stack(index, false)
+
+## 通常射撃は各弾固有の射程。「投げる」ではどの道具も最大20マス。
+func launch_stack(index: int, generic_throw: bool) -> bool:
 	var item: Dictionary = s.bag[index]
-	s.shot_kind = item.kind
+	var kind: String = item.kind
+	var label := item_name(item)
+	var data := Items.spec(kind).duplicate()
+	if generic_throw: data.range = 20
+	else: s.shot_kind = kind
 	item.count -= 1
-	if item.count <= 0: remove_bag(index)
-	note = "%sを飛ばした！" % item.kind
-	fire(Items.spec(item.kind),item.kind)
+	if item.count == 0: remove_bag(index)
+	note = "%sを%s！" % [label,"投げた" if generic_throw else "飛ばした"]
+	fire(data,kind)
 	end_turn()
 	return true
 
+func throw_item(index: int) -> bool:
+	if not can_act() or index < 0 or index >= s.bag.size(): return false
+	var item: Dictionary = s.bag[index]
+	if Items.type_of(item) in ["shot","crystal"]: return launch_stack(index,true)
+	# 装備や中身入りのバンドルもその個体のまま着地。投げた罠は未設置。
+	var origin: Vector2i = s.pos
+	var p := origin
+	var landing := origin if can_land_item(origin) else Vector2i(-1,-1)
+	for step in 20:
+		if not in_bounds(p+s.face) or not passable(p,s.face,true): break
+		p += s.face
+		if not enemy_at(p).is_empty() or extra_actor_at(p): break
+		# 全フロアの空きマスを探すと、壁越しや射程外へ道具が落ちてしまう。
+		if can_land_item(p): landing = p
+	if landing == Vector2i(-1,-1):
+		note = "投げた道具が着地できる床がない。"
+		return false
+	s.items[landing] = remove_bag(index)
+	note = "%sを投げた。" % item_name(item)
+	effects.append({"kind":item.kind, "from":origin, "to":p})
+	end_turn()
+	return true
+
+func extra_actor_at(p: Vector2i) -> bool:
+	for group in ["allies","npcs"]:
+		for actor in s.get(group,[]):
+			if actor.pos == p and actor.hp > 0: return true
+	return false
+
 func fire(data: Dictionary, kind: String) -> bool:
-	var cell: Vector2i = s.pos
+	var origin: Vector2i = s.pos
+	var cell := origin
+	var last_landing := origin
 	var hit := false
 	var pierce: bool = data.get("pierce",false)
 	var reach: int = data.range if data.range > 0 else maxi(SIZE.x,SIZE.y)
-	for i in reach:
-		if not in_bounds(cell + s.face): break
+	for step in reach:
+		var next: Vector2i = cell + s.face
+		if not in_bounds(next): break
 		if not pierce and not passable(cell,s.face,true): break
-		cell += s.face
+		cell = next
 		var enemy := enemy_at(cell)
-		if enemy.is_empty(): continue
+		if enemy.is_empty():
+			if extra_actor_at(cell):
+				if not pierce: break
+			elif s.walk.has(cell): last_landing = cell
+			continue
 		hit = true
-		if spec(enemy).get("reflect_shots",false):
+		var m := spec(enemy)
+		if m.get("reflect_shots",false):
 			say("%sが飛び道具をはじいた！" % enemy.kind)
-			# 貫通弾もこの相手の前で軌道を外れる。
-			break
-		hit_enemy(enemy,data.damage)
+			effects.append({"kind":kind, "from":origin, "to":cell})
+			return true
+		if data.get("crystal","") == "warp": break
+		if m.get("shot_immune",false):
+			say("%sには飛び道具が効かなかった。" % enemy.kind)
+		elif data.has("crystal"):
+			apply_crystal(data.crystal,enemy)
+		else:
+			hit_enemy(enemy,data.damage)
 		if not pierce or s.hp <= 0: break
-	effects.append({"kind":kind, "from":s.pos, "to":cell})
+	if data.get("crystal","") == "warp":
+		# 敵・壁・水路に着地しない。最後の歩けるマスがなければ現在地。
+		s.pos = last_landing
+		say("結晶が消え、着地点にワープした。")
+	effects.append({"kind":kind, "from":origin, "to":cell})
 	return hit
 
+func apply_crystal(effect: String, e: Dictionary):
+	var st: Dictionary = e.conditions
+	match effect:
+		"magic": enemy_harmed(e,15,true)
+		"ice":
+			st.frozen = true
+			st.ice_until = s.turns + 15
+			st.slow_since = s.turns
+			say("%sは凍りついた！" % e.kind)
+		"swap":
+			if not s.walk.has(e.pos):
+				say("その場所には立てない。")
+				return
+			var old: Vector2i = s.pos
+			s.pos = e.pos
+			e.pos = old
+			st.erase("frozen")
+			say("場所が入れ替わった！")
+			trigger_enemy_trap(e)
+		"poison":
+			st.poison_until = s.turns + 10
+			st.slow_since = s.turns
+			say("%sは毒と鈍足になった。" % e.kind)
+		"flame": ignite_chain(e)
+
+## 全ての生きた対象を同一の座標グラフに載せる。プレイヤーの代理レコードには
+## 依存しない。延焼集合を先に求め、途中で倒れた中継点の先にも一度だけ届く。
+func combat_actors() -> Array:
+	var result := []
+	if s.hp > 0: result.append({"group":"player","actor":s})
+	for group in ["enemies","allies","npcs"]:
+		for a in s.get(group,[]):
+			if a.hp > 0 and not a.get("conditions",{}).get("bursting",false):
+				result.append({"group":group,"actor":a})
+	return result
+
+func actor_lives(ref: Dictionary) -> bool:
+	return ref.actor.hp > 0 and (ref.group == "player" or s.get(ref.group,[]).has(ref.actor))
+
+func hurt_actor(ref: Dictionary, amount: int, source: Dictionary, kind: String, by_player: bool):
+	if not actor_lives(ref) or amount <= 0: return
+	if ref.group == "player":
+		receive_damage(amount,source,kind)
+	elif ref.group == "enemies":
+		enemy_harmed(ref.actor,amount,by_player)
+	else:
+		var a: Dictionary = ref.actor
+		a.hp = maxi(0,a.hp - amount)
+		if a.hp <= 0: s[ref.group].erase(a)
+
+func ignite_chain(seed_enemy: Dictionary):
+	var actors := combat_actors()
+	var queue: Array = []
+	var seen := {}
+	for i in actors.size():
+		if actors[i].group == "enemies" and is_same(actors[i].actor,seed_enemy):
+			queue.append(i)
+			seen[i] = true
+			break
+	var cursor := 0
+	while cursor < queue.size():
+		var origin: Vector2i = actors[queue[cursor]].actor.pos
+		cursor += 1
+		for i in actors.size():
+			if not seen.has(i) and distance(origin,actors[i].actor.pos) <= 1:
+				seen[i] = true
+				queue.append(i)
+	for i in queue:
+		var ref: Dictionary = actors[i]
+		if not actor_lives(ref): continue
+		var a: Dictionary = ref.actor
+		if not (ref.group == "player" and s.floor_status.has("zunda_food")):
+			if not a.has("conditions"): a.conditions = {}
+			# 初撃の20とは別に、次の世界ターンから計10回。重複命中は期間のみ更新。
+			a.conditions.burn_from = s.turns + 1
+			a.conditions.burn_until = s.turns + 11
+		hurt_actor(ref,20,{},"fire",true)
+	say("隣り合った者たちに炎が燃え移った！")
+
+## 1世界ターンに一度だけ。倍速移動の途中では毒や炎を二重加算しない。
+func process_world_status():
+	for ref in combat_actors():
+		if not actor_lives(ref): continue
+		var st: Dictionary = ref.actor.get("conditions",{})
+		if st.has("poison_until"):
+			if s.turns < st.poison_until:
+				hurt_actor(ref,10,{},"poison",true)
+			else: st.erase("poison_until")
+		if not actor_lives(ref): continue
+		if st.has("burn_until"):
+			if s.turns >= st.burn_until:
+				st.erase("burn_until")
+				st.erase("burn_from")
+			elif s.turns >= st.get("burn_from",0): hurt_actor(ref,5,{},"fire",true)
+
+func is_enemy_slow(e: Dictionary) -> bool:
+	var st: Dictionary = e.conditions
+	return spec(e).get("slow",false) or st.get("permaslow",false) or st.get("trap_slow_until",0) > s.turns or st.get("ice_until",0) > s.turns or st.get("poison_until",0) > s.turns
+
+func enemy_can_act(e: Dictionary) -> bool:
+	if e.conditions.get("frozen",false): return false
+	return not is_enemy_slow(e) or (s.turns - int(e.conditions.get("slow_since",0))) % 2 != 0
+
+func enemy_move_budget(e: Dictionary) -> int:
+	return 1 if is_enemy_slow(e) else int(spec(e).get("moves",1))
+
+func trigger_enemy_trap(e: Dictionary) -> bool:
+	if not s.enemies.has(e) or not s.get("traps",{}).has(e.pos): return false
+	var p: Vector2i = e.pos
+	var trap: Dictionary = s.traps[p]
+	var data := Items.spec(trap.kind)
+	match data.get("trap",""):
+		"zunda":
+			# 道具を埋めたり失ったりしない。残り1なら壊れた罠そのもののマスを使える。
+			var near := free_drop_cells(p)
+			var can_land_here: bool = trap.uses == 1 and s.walk.has(p) and not s.items.has(p) and p != s.stairs
+			if not can_land_here and near.is_empty(): return false
+			var landing: Vector2i = p if can_land_here else near[0]
+			s.enemies.erase(e)
+			s.items[landing] = Items.make("ずんだもち")
+			if e.get("loot",0) > 0 and not drop_near(p,{"kind":"円","amount":e.loot}): s.gold += e.loot
+			say("%sが食料のずんだもちに変わった！" % e.kind)
+		"kinako": enemy_harmed(e,50,true)
+		"anko":
+			var st: Dictionary = e.conditions
+			st.slow_since = s.turns
+			if e.get("boss",false) or spec(e).get("boss",false) or Monsters.family_of(e.kind) == "king":
+				st.trap_slow_until = s.turns + 15
+			else: st.permaslow = true
+			say("%sが鈍足になった！" % e.kind)
+		_: return false
+	trap.uses -= 1
+	if trap.uses <= 0: s.traps.erase(p)
+	return true
+
+## 接触か自分の直接攻撃。毒・反射・敵同士の攻撃はenemy_harmed経由で再反射しない。
 func hit_enemy(enemy: Dictionary, damage: int):
 	var m := spec(enemy)
-	enemy.hp -= damage
-	say("%sに %d ダメージ！" % [enemy.kind, damage])
 	if m.has("rust"): rust_gear(m.rust)
 	if m.has("thorns"):
 		var backlash := floori(float(damage) * m.thorns[0] / m.thorns[1])
 		receive_damage(backlash,enemy,"recoil")
-	if enemy.hp <= 0: defeat(enemy)
+	enemy_harmed(enemy,damage,true)
+
+func enemy_harmed(target: Dictionary, damage: int, by_player: bool):
+	if damage <= 0 or not s.enemies.has(target) or target.get("conditions",{}).get("bursting",false): return
+	target.hp = maxi(0,target.hp - damage)
+	target.conditions.erase("frozen")
+	say("%sに %d ダメージ！" % [target.kind,damage])
+	if target.hp <= 0:
+		defeat(target,by_player)
+		return
+	if spec(target).has("blast") and target.hp * 5 <= target.max_hp:
+		burst_mochi(target,by_player)
+		return
+	# 他の敵が実際にダメージを受け、生存した時だけ反応（空振り・致死・自分自身は対象外）。
+	for healer in s.enemies:
+		if is_same(healer,target) or not enemy_heal_reaches(healer,target): continue
+		var power: int = spec(healer).heal
+		target.hp = target.max_hp if power < 0 else mini(target.max_hp,target.hp+power)
+		say("%sが%sを回復した。" % [healer.kind,target.kind])
+		if target.hp == target.max_hp: break
+
+func enemy_heal_reaches(healer: Dictionary, target: Dictionary) -> bool:
+	if healer.get("conditions",{}).get("frozen",false): return false
+	match spec(healer).get("heal_area",""):
+		"near": return distance(healer.pos,target.pos) <= 1
+		"room": return s.rooms.has(healer.pos) and s.rooms.get(target.pos,-1) == s.rooms[healer.pos]
+		"floor": return true
+	return false
+
+func burst_mochi(bomb: Dictionary, by_player: bool):
+	bomb.conditions.bursting = true
+	var level: int = spec(bomb).blast
+	say("%sがはじけた！" % bomb.kind)
+	for ref in combat_actors():
+		if not actor_lives(ref) or distance(bomb.pos,ref.actor.pos) > 1: continue
+		var hp: int = ref.actor.hp
+		var amount: int
+		match level:
+			1: amount = floori(hp / 4.0)
+			2: amount = floori(hp / 3.0)
+			3: amount = floori(hp / 2.0)
+			_: amount = hp - maxi(1,ceili(hp / 10.0))
+		hurt_actor(ref,amount,bomb,"blast",by_player)
+	defeat(bomb,by_player)
 
 func rust_gear(rust: Dictionary):
 	if s.floor_status.has("zunda_food") or rng.randf() >= rust.chance: return
@@ -550,8 +881,9 @@ func defeat(enemy: Dictionary, by_player := true):
 		var ammo := Items.make(m.loot.kind,m.loot.count)
 		if drop_near(enemy.pos,ammo): say("%sが落ちた。" % item_name(ammo))
 	if not by_player: return
-	s.xp += m.xp
-	say("%sを倒した！ 経験値＋%d" % [enemy.kind, m.xp])
+	var gained: int = m.get("xp",0)
+	s.xp += gained
+	say("%sを倒した！ 経験値＋%d" % [enemy.kind, gained])
 	while s.xp >= xp_for(s.level + 1):
 		s.level += 1
 		s.atk += 1
@@ -572,8 +904,11 @@ func defeat(enemy: Dictionary, by_player := true):
 				set_effect("sword_anko",31)
 				say("宝刀の攻撃力が30ターンの間2倍！")
 
+func can_land_item(at: Vector2i) -> bool:
+	return s.walk.has(at) and not s.items.has(at) and not s.get("traps",{}).has(at) and at != s.stairs and enemy_at(at).is_empty() and not extra_actor_at(at)
+
 func drop_near(at: Vector2i, item: Dictionary) -> bool:
-	if s.walk.has(at) and not s.items.has(at) and at != s.stairs and enemy_at(at).is_empty():
+	if can_land_item(at):
 		s.items[at] = item
 		return true
 	var cells := free_drop_cells(at)
@@ -621,7 +956,7 @@ func receive_damage(raw: int, enemy: Dictionary, kind: String) -> int:
 	var element := treasure_element(shield)
 	var damage := raw
 	# 粉は盾の防御力を無視する。ただし専用の飛び道具防御は例外。
-	if (kind=="ranged" or (kind=="powder" and RIOT_BLOCKS_POWDER)) and data.get("ranged_guard",false):
+	if kind in ["ranged","powder"] and data.get("ranged_guard",false):
 		say("ライオットシールドが飛び道具を防いだ！")
 		return 0
 	if uses_shield:
@@ -644,6 +979,8 @@ func receive_damage(raw: int, enemy: Dictionary, kind: String) -> int:
 		"hunger": say("空腹で体力が減っている！")
 		"powder": say("%sの粉が盾を貫通！ %d ダメージ" % [enemy.kind,lost])
 		"recoil": say("%d ダメージを跳ね返された！" % lost)
+		"fire": say("炎で %d ダメージ！" % lost)
+		"blast": say("爆風で %d ダメージ！" % lost)
 		_: say("%sの攻撃！ %d ダメージ" % [enemy.get("kind","敵"),lost])
 	if s.hp == 0:
 		s.killer = enemy.get("kind","空腹" if kind=="hunger" else "")
@@ -658,12 +995,12 @@ func receive_damage(raw: int, enemy: Dictionary, kind: String) -> int:
 	if uses_shield and (data.get("thorns",false) or element=="kinako") and not enemy.is_empty():
 		var back := floori(lost*.5)
 		if back > 0 and s.enemies.has(enemy):
-			enemy.hp -= back
+			enemy_harmed(enemy,back,true)
 			say("%d ダメージを跳ね返した！" % back)
-			if enemy.hp <= 0: defeat(enemy)
 	return lost
 
 func descend() -> bool:
+	if s.get("area") == "field": return enter_cave()
 	if not can_act(): return false
 	s.floor += 1
 	s.floor_status.clear()
@@ -673,7 +1010,14 @@ func descend() -> bool:
 	note = "まんじゅうの洞窟　地下 %d 階に下りた。" % s.floor
 	return true
 
+func wait_turn() -> bool:
+	if s.hp<=0 or s.get("area") == "field": return false
+	note = "その場で足踏みした。"
+	end_turn(true)
+	return true
+
 func end_turn(force_world := false):
+	if s.get("area") == "field": return
 	if s.hp <= 0:
 		finalize_death()
 		return
@@ -688,33 +1032,30 @@ func end_turn(force_world := false):
 		s.conditions["空腹"] = true
 		receive_damage(1,{},"hunger")
 	elif s.hp < s.max_hp and s.hp > 0:
-		# 自然回復：最大HP15なら約10ターンに1回復。
 		s.regen += s.max_hp
-		while s.regen >= 150:
-			s.regen -= 150
-			s.hp = mini(s.hp + 1,s.max_hp)
+		if s.regen >= 100:
+			s.hp = mini(s.hp + floori(s.regen/100.0),s.max_hp)
+			s.regen %= 100
 	else: s.regen = 0
-	if s.hp > 0:
-		var dist := distances(s.pos)
-		var swim_dist := {}
-		var prey := {}
-		for e in s.enemies:
-			var m := spec(e)
-			if m.get("swim",false) and swim_dist.is_empty(): swim_dist = distances(s.pos,true)
-			if m.get("prey",false): prey[e.id] = [e, distances(e.pos,true), distances(e.pos)]
+	# Crystal burns/poison and actors advance once per world turn, never per input or render frame.
+	if s.hp>0: process_world_status()
+	if s.hp>0:
 		for e in s.enemies.duplicate():
-			if s.hp <= 0: break
-			if s.enemies.has(e): act(e,dist,swim_dist,prey)
+			if s.hp<=0: break
+			if s.enemies.has(e): act(e)
 	s.turns += 1
+	s.floor_turns += 1
+	if s.hp>0 and s.floor_turns%10==0: spawn_floor_enemy(rng)
+	s.rng_state = rng.state
 	for key in s.timed.keys():
 		if not timed(key): s.timed.erase(key)
-	if s.hp <= 0: finalize_death()
+	if s.hp<=0: finalize_death()
 
 func finalize_death():
 	s.hp = 0
 	var who: String = s.get("killer", "")
 	note = ("%sにやられてしまった…" % who) if who != "" and who != "空腹" else "力尽きてしまった…"
-	for path in [save_path, save_path+".bak"]:
+	for path in [save_path, save_path+".bak", save_path+".tmp"]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
 
 func distances(goal: Vector2i, swim := false) -> Dictionary:
@@ -726,7 +1067,6 @@ func distances(goal: Vector2i, swim := false) -> Dictionary:
 	while i < queue.size():
 		var p: Vector2i = queue[i]
 		i += 1
-		if dist[p] >= SIGHT: continue
 		for d in DIRS:
 			if dist.has(p+d) or not passable(p,d,swim): continue
 			dist[p+d] = dist[p]+1
@@ -738,56 +1078,113 @@ func adjacent(e: Dictionary, target: Vector2i) -> bool:
 	var m := spec(e)
 	return m.get("float",false) or passable(e.pos,target-e.pos,m.get("swim",false))
 
-func act(e: Dictionary, dist: Dictionary, swim_dist := {}, prey := {}):
+## Same-room vision extends one tile beyond any edge; a corridor has only a 3×3 local view.
+func visible_from(origin: Vector2i, cell: Vector2i) -> bool:
+	if distance(origin,cell)<=1: return true
+	var rid: int = s.rooms.get(origin,-1)
+	if rid<0: return false
+	if s.rooms.get(cell,-1)==rid: return true
+	for d in DIRS:
+		if s.rooms.get(cell+d,-1)==rid: return true
+	return false
+
+func vision_visible(cell: Vector2i) -> bool:
+	return not s.get("obscured",false) or visible_from(s.pos,cell)
+
+func nav(goal: Vector2i, swim := false) -> Dictionary:
+	var key := Vector3i(goal.x,goal.y,1 if swim else 0)
+	if not nav_cache.has(key):
+		if nav_cache.size()>=64: nav_cache.clear()
+		nav_cache[key] = distances(goal,swim)
+	return nav_cache[key]
+
+func setup_patrol(e: Dictionary):
+	if e.has("patrol") and not e.patrol.is_empty(): return
+	var anchor: Vector2i = e.pos
 	var m := spec(e)
-	if m.get("slow",false) and (s.turns+1) % 2 == 1: return
 	var swim: bool = m.get("swim",false)
-	var target_dist: Dictionary = swim_dist if swim else dist
+	var routes := []
+	var rid: int = s.rooms.get(anchor,-1)
+	var candidates: Array = s.walk.keys()
+	if swim: candidates.append_array(s.water.keys())
+	for c in candidates:
+		var gap := distance(anchor,c)
+		if gap<2 or gap>7 or (rid>=0 and s.rooms.get(c,-1)!=rid): continue
+		routes.append(c)
+	var other := anchor
+	if not routes.is_empty():
+		# Stable patrol for this actor, independent of combat RNG and preserved while out chasing.
+		var n := posmod(int(e.id)*7919+anchor.x*167+anchor.y*31,routes.size())
+		other = routes[n]
+	e.patrol = [anchor,other]
+	e.patrol_index = 1
+
+func patrol(e: Dictionary):
+	setup_patrol(e)
+	e.brain = "patrol"
+	if e.pos == e.patrol[e.patrol_index]:
+		e.patrol_index = (e.patrol_index+1)%e.patrol.size()
+	var goal: Vector2i = e.patrol[e.patrol_index]
+	approach(e,goal,nav(goal,spec(e).get("swim",false)))
+
+func act(e: Dictionary, _dist := {}, _swim_dist := {}, _prey := {}):
+	if not enemy_can_act(e): return
+	setup_patrol(e)
+	var m := spec(e)
+	var swim: bool = m.get("swim",false)
 	var swings: int = m.get("attacks",1)
-	for n in m.get("moves",1):
-		if s.hp <= 0 or not s.enemies.has(e): return
-		if e.get("flee",false):
-			flee(e,dist)
-			continue
+	var moves := enemy_move_budget(e)
+	for n in moves:
+		if s.hp<=0 or not s.enemies.has(e): return
+		var origin: Vector2i = e.pos
+		var sees_player := visible_from(e.pos,s.pos)
 		var target: Vector2i = s.pos
-		var target_map := target_dist
-		var bait: Dictionary = {}
-		var best: int = distance(e.pos,s.pos) if m.get("float",false) else target_map.get(e.pos,99)
+		var bait := {}
+		var best := distance(e.pos,s.pos) if sees_player else 10000
 		if not m.get("prey",false):
-			for group in prey.values():
-				var candidate: Dictionary = group[0]
-				if not s.enemies.has(candidate): continue
-				# 小魚がこのターン中に移動したら、古い距離表へ誘導しない。
-				var map: Dictionary = group[1] if swim else group[2]
-				if not map.has(candidate.pos) or map[candidate.pos] != 0:
-					map = distances(candidate.pos,swim)
-				var gap: int = distance(e.pos,candidate.pos) if m.get("float",false) else map.get(e.pos,99)
-				if gap <= SIGHT and (gap < best or (gap == best and gap == 1)):
-					bait = candidate
-					target = candidate.pos
-					target_map = map
+			for other in s.enemies:
+				if other.id==e.id or not spec(other).get("prey",false) or not visible_from(e.pos,other.pos): continue
+				var gap := distance(e.pos,other.pos)
+				if gap<best or (gap==best and gap==1):
 					best = gap
-		if adjacent(e,target):
-			if bait.is_empty() and m.get("flank",false) and flank(e): continue
-			if swings <= 0: return
-			swings -= 1
-			if bait.is_empty(): melee(e)
-			else:
-				bait.hp -= hit_damage(e.atk,bait.def)
-				if bait.hp <= 0:
-					say("%sが%sを倒した。" % [e.kind,bait.kind])
-					defeat(bait,false)
-			if e.get("flee",false): return
+					bait = other
+					target = other.pos
+		if e.get("flee",false) and sees_player: flee(e,nav(s.pos,swim))
+		elif sees_player or not bait.is_empty():
+			e.brain = "visible"
+			if adjacent(e,target):
+				if bait.is_empty() and m.get("flank",false) and flank(e): pass
+				elif swings<=0: return
+				else:
+					swings -= 1
+					if bait.is_empty(): melee(e)
+					else: enemy_harmed(bait,hit_damage(e.atk,bait.def),false)
+			elif bait.is_empty() and m.get("powder",false) and n==0 and powder(e): return
+			else: approach(e,target,nav(target,swim))
 		else:
-			if bait.is_empty() and m.get("powder",false) and n == 0 and powder(e): return
-			var previous: Vector2i = e.pos
-			approach(e,target,target_map)
-			if e.pos == previous: return
+			var trail := {}
+			for i in range(s.scent.size()-1,-1,-1):
+				var mark: Dictionary = s.scent[i]
+				if mark.step<=e.get("scent_seen",0) or not visible_from(e.pos,mark.pos): continue
+				trail = mark
+				break
+			if not trail.is_empty() and e.pos==trail.pos:
+				e.scent_seen = trail.step
+				trail = {}
+			if not trail.is_empty():
+				e.brain = "scent"
+				approach(e,trail.pos,nav(trail.pos,swim))
+				if e.pos==trail.pos: e.scent_seen = trail.step
+			else: patrol(e)
+		if not s.enemies.has(e): return
+		if e.pos!=origin:
+			if trigger_enemy_trap(e) and (not s.enemies.has(e) or is_enemy_slow(e)): return
+		elif not adjacent(e,target): return
 
 func flank(e: Dictionary) -> bool:
 	var d: Vector2i = s.pos - e.pos
 	var dest: Vector2i = s.pos + d
-	if enemy_at(e.pos-d).is_empty() or not passable(s.pos,d) or not enemy_at(dest).is_empty(): return false
+	if enemy_at(e.pos-d).is_empty() or not passable(s.pos,d) or not enemy_at(dest).is_empty() or extra_actor_at(dest): return false
 	e.pos = dest
 	say("%sが地面に潜って後ろへ回り込んだ！" % e.kind)
 	return true
@@ -802,7 +1199,7 @@ func melee(e: Dictionary):
 		say("%sに %d円 盗まれた！" % [e.kind,amount])
 		var spots := []
 		for c in s.walk:
-			if distance(c,s.pos) > 6 and enemy_at(c).is_empty(): spots.append(c)
+			if distance(c,s.pos) > 6 and enemy_at(c).is_empty() and not extra_actor_at(c): spots.append(c)
 		if not spots.is_empty(): e.pos = spots[rng.randi_range(0,spots.size()-1)]
 		return
 	if m.has("sleep") and not timed("sleep") and not s.floor_status.has("zunda_food") and rng.randf() < .25:
@@ -813,7 +1210,7 @@ func melee(e: Dictionary):
 
 ## きなこもち：部屋にいる場合だけ、一直線上へ盾の防御を貫通する粉を飛ばす。
 func powder(e: Dictionary) -> bool:
-	if not s.rooms.has(e.pos): return false
+	if not s.rooms.has(e.pos) or not visible_from(e.pos,s.pos): return false
 	var delta: Vector2i = s.pos - e.pos
 	var d := Vector2i(signi(delta.x),signi(delta.y))
 	var reach := distance(e.pos,s.pos)
@@ -833,21 +1230,20 @@ func approach(e: Dictionary, target: Vector2i, dist: Dictionary):
 	var m := spec(e)
 	if m.get("float",false):
 		var best := distance(e.pos,target)
-		if best > SIGHT: return
 		var dest: Vector2i = e.pos
 		for d in DIRS:
 			var c: Vector2i = e.pos + d
-			if in_bounds(c) and c != s.pos and enemy_at(c).is_empty() and distance(c,target) < best:
+			if in_bounds(c) and c != s.pos and enemy_at(c).is_empty() and not extra_actor_at(c) and distance(c,target) < best:
 				best = distance(c,target)
 				dest = c
 		e.pos = dest
 		return
-	var here: int = dist.get(e.pos,99)
-	if here > SIGHT: return
+	var here: int = dist.get(e.pos,9999)
+	if here==9999: return
 	var dest2: Vector2i = e.pos
 	for d in DIRS:
 		var cell: Vector2i = e.pos + d
-		if dist.get(cell,99) < here and passable(e.pos,d,m.get("swim",false)) and enemy_at(cell).is_empty() and cell != s.pos:
+		if dist.get(cell,9999) < here and passable(e.pos,d,m.get("swim",false)) and enemy_at(cell).is_empty() and not extra_actor_at(cell) and cell != s.pos:
 			dest2 = cell
 			here = dist[cell]
 	e.pos = dest2
@@ -858,7 +1254,7 @@ func flee(e: Dictionary, dist: Dictionary):
 	var dest: Vector2i = e.pos
 	for d in DIRS:
 		var cell: Vector2i = e.pos+d
-		if dist.get(cell,99) > here and dist.has(cell) and passable(e.pos,d) and enemy_at(cell).is_empty():
+		if dist.get(cell,99) > here and dist.has(cell) and passable(e.pos,d) and enemy_at(cell).is_empty() and not extra_actor_at(cell):
 			dest = cell
 			here = dist[cell]
 	e.pos = dest
@@ -929,6 +1325,26 @@ func migrate(data: Dictionary) -> Dictionary:
 		data.timed = {}
 		data.floor_status = {}
 		data.sword_kills = {}
+		data.version = 3
+	if data.get("version") == 3:
+		if not data.get("seed") is int or not data.get("turns") is int or not data.get("floor") is int: return {}
+		data.area = "dungeon"
+		data.dungeon_id = "まんじゅうの洞窟"
+		data.world_seed = data.seed
+		data.identity_seed = data.seed
+		var old_rng := RandomNumberGenerator.new()
+		old_rng.seed = data.seed ^ 0x726f6775
+		data.rng_state = old_rng.state
+		data.biome = Expedition.biome_at(data.floor,data.world_seed)
+		data.obscured = false
+		data.floor_turns = 0
+		data.scent = []
+		data.scent_step = 0
+		data.traps = {}
+		data.npcs = []
+		data.allies = []
+		# 旧版の回復ゲージは150単位。現在の割合を新しい100単位へ移す。
+		if data.get("regen") is int: data.regen = floori(data.regen * 100.0 / 150.0)
 		data.version = VERSION
 	return data
 
@@ -941,7 +1357,7 @@ func read_save(path: String) -> Dictionary:
 	data = migrate(data)
 	if data.get("version") != VERSION: return {}
 	for key in ["floor","level","xp","hp","max_hp","food","max_food","turns","atk","def","seed","gold","regen","next_id",
-		"strength","max_strength","hunger_fraction","fast_phase"]:
+		"strength","max_strength","hunger_fraction","fast_phase","world_seed","identity_seed","rng_state","floor_turns","scent_step"]:
 		if not data.get(key) is int: return {}
 	for key in ["walk","items","gear","conditions","rooms","water","timed","floor_status","sword_kills"]:
 		if not data.get(key) is Dictionary: return {}
@@ -966,6 +1382,29 @@ func read_save(path: String) -> Dictionary:
 		if not data.walk.has(p) or not data.rooms[p] is int: return {}
 	for p in data.water:
 		if not p is Vector2i or not in_bounds(p) or data.walk.has(p): return {}
+	if not InventoryRules.valid_state(data): return {}
+	var ammo = data.get("ammo_equipped","")
+	if not ammo is String or (ammo!="" and not Items.spec(ammo).get("type","") in ["shot","crystal"]): return {}
+	if not data.get("area") in ["field","dungeon"] or not data.get("dungeon_id") is String: return {}
+	if not data.get("biome") is String or not data.get("obscured") is bool: return {}
+	if not data.get("scent") is Array or data.scent.size()>4 or data.scent_step<0 or data.floor_turns<0: return {}
+	var prev := -1
+	for mark in data.scent:
+		if not mark is Dictionary or not mark.get("pos") is Vector2i or not data.walk.has(mark.pos): return {}
+		if not mark.get("step") is int or mark.step<=prev or mark.step>data.scent_step: return {}
+		prev = mark.step
+	if not data.get("traps") is Dictionary: return {}
+	for p in data.traps:
+		var trap = data.traps[p]
+		if not p is Vector2i or not data.walk.has(p) or not trap is Dictionary or data.items.has(p): return {}
+		if not trap.get("kind") is String or not trap.get("uses") is int: return {}
+		var ts := Items.spec(trap.kind)
+		if ts.get("type","")!="trap" or trap.uses<1 or trap.uses>ts.get("uses",0): return {}
+	for key in ["npcs","allies"]:
+		if not data.get(key) is Array: return {}
+		for actor in data[key]:
+			if not actor is Dictionary or not actor.get("pos") is Vector2i or not in_bounds(actor.pos): return {}
+			if not actor.get("hp") is int or not actor.get("max_hp") is int or not actor.get("conditions",{}) is Dictionary: return {}
 	for key in data.timed:
 		if not data.timed[key] is int: return {}
 	for key in data.sword_kills:
@@ -973,6 +1412,7 @@ func read_save(path: String) -> Dictionary:
 	return data
 
 func suspend() -> bool:
+	s.rng_state = rng.state
 	var tmp := save_path + ".tmp"
 	var bak := save_path + ".bak"
 	var f := FileAccess.open(tmp,FileAccess.WRITE)
@@ -991,6 +1431,8 @@ func resume_run() -> bool:
 	if data.is_empty(): data = read_save(save_path+".bak")
 	if data.is_empty(): return false
 	s = data
+	rng.state = s.rng_state
+	nav_cache.clear()
 	effects.clear()
 	note = "冒険を再開した！"
 	return true

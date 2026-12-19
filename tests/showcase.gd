@@ -20,7 +20,7 @@ func run():
 	s.enemies.clear()
 	var i := 0
 	for kind in preload("res://monsters.gd").MONSTERS:
-		var p := Vector2i(s.pos.x - 9 + (i % 10) * 2, s.pos.y + [-4, -2, 1, 3][i / 10])
+		var p := Vector2i(s.pos.x - 9 + (i % 10) * 2, s.pos.y + [-6,-4,-2,1,3,5][floori(i/10.0)])
 		if p == s.pos: p += Vector2i(0, 1)
 		g.spawn(kind, p)
 		i += 1
