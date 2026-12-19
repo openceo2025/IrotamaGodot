@@ -4,7 +4,7 @@ func _initialize(): run.call_deferred()
 
 func run():
 	var sandbox := OS.get_environment("IROTAMA_SAVE_TEST_ROOT")
-	if sandbox.is_empty() or ProjectSettings.globalize_path("user://").trim_suffix("/") != sandbox.path_join("IrotamaGodotExpeditionPreview"):
+	if sandbox.is_empty() or ProjectSettings.globalize_path("user://").replace("\\","/").trim_suffix("/") != sandbox.replace("\\","/").path_join("IrotamaGodot"):
 		printerr("Run with tests/save_boundaries.py. No real save will be opened.")
 		quit(2)
 		return
