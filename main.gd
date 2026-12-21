@@ -15,6 +15,7 @@ var game := Dungeon.new()
 var mode := "title"
 var cursor := 0
 var item_index := 0
+var stored_index := -1       # 「のぞく」で選んだバンドル内の道具。-1は持ち物の道具そのもの。
 var bundle_marks := []       # 選択した順がそのまま合成順になる。
 var name_field: LineEdit     # OSの日本語入力（変換中の文字列を含む）を受け取る。
 var bag_message := ""
@@ -31,6 +32,9 @@ var from_pos := Vector2i.ZERO
 var enemy_from := {}
 var fx := []
 var fx_t := 0.0
+## ダメージ（赤）・回復（緑）の数値。少し浮いて消える。
+const POP_TIME := .8
+var pops := []
 var swing := 0.0
 var flash := 0.0
 var error := ""
@@ -70,6 +74,7 @@ func show_mode(value: String, selected := 0):
 		name_field.queue_free()
 		name_field = null
 	if mode != "bundle_put" or value != "bundle_put": bundle_marks.clear()
+	if not value in ["bundle_contents","bundle_item","name"]: stored_index = -1
 	bag_message = ""
 	mode = value
 	cursor = selected
@@ -91,7 +96,35 @@ func actions() -> Array:
 			commands.append(["装填を外す" if game.is_equipped(item_index) else "装填する（L）","ready"])
 		"bundle":
 			# 機能の差は試して見分ける。コマンド一覧で正体を教えない。
-			commands.append_array([["入れる","put"],["中身を見る・取り出す","contents"],["こじ開ける","pry"]])
+			# バンドルは「のぞく・入れる・投げる・置く・名づけ」の順。こじ開けは「のぞく」の中。
+			commands.append_array([["のぞく","peek"],["入れる","put"],["投げる","throw"],["置く","drop"]])
+			if game.InventoryRules.can_name(game.s,item): commands.append(["名づけ","name"])
+			return commands
+	commands.append(["設置する（置く）" if Items.type_of(item) == "trap" else "置く","drop"])
+	commands.append(["投げる","throw"])
+	if game.InventoryRules.can_name(game.s,item): commands.append(["名づけ","name"])
+	return commands
+
+## 「のぞく」で選んだバンドル内の道具。選んでいなければ空。
+func stored() -> Dictionary:
+	if stored_index < 0: return {}
+	return game.stored_item(item_index,stored_index)
+
+## 名づけや詳細の対象。バンドルの中を選んでいればその道具。
+func target_item() -> Dictionary:
+	var inner := stored()
+	if not inner.is_empty(): return inner
+	return game.s.bag[item_index] if item_index >= 0 and item_index < game.s.bag.size() else {}
+
+## バンドルの中の道具に出すコマンド。装備・装填は出さない。
+## どのバンドルでも同じ一覧にして、取り出せるかどうかは試して見分ける。
+func stored_actions() -> Array:
+	var item := stored()
+	if item.is_empty(): return []
+	var commands := [["取り出す","take"]]
+	match Items.type_of(item):
+		"food": commands.append(["食べる","eat"])
+		"shot","crystal": commands.append(["撃つ","shoot"])
 	commands.append(["設置する（置く）" if Items.type_of(item) == "trap" else "置く","drop"])
 	commands.append(["投げる","throw"])
 	if game.InventoryRules.can_name(game.s,item): commands.append(["名づけ","name"])
@@ -105,7 +138,7 @@ func begin_name():
 	name_field.size = Vector2(586,60)
 	name_field.max_length = game.InventoryRules.MAX_ALIAS
 	name_field.placeholder_text = "名前を入力"
-	name_field.text = game.s.get("user_names",{}).get(game.s.bag[item_index].kind,"")
+	name_field.text = game.s.get("user_names",{}).get(target_item().get("kind",""),"")
 	name_field.add_theme_font_override("font",font)
 	name_field.add_theme_font_size_override("font_size",30)
 	name_field.text_submitted.connect(submit_name)
@@ -115,11 +148,14 @@ func begin_name():
 
 func submit_name(value: String):
 	if mode != "name": return
-	if not game.name_item(item_index,value):
+	var inner := stored_index
+	var named: bool = game.name_stored(item_index,inner,value) if inner >= 0 else game.name_item(item_index,value)
+	if not named:
 		error = "使えない文字が含まれています。16文字までで入力してください。"
 		queue_redraw()
 		return
-	show_mode("bag",item_index)
+	if inner >= 0: show_mode("bundle_contents",inner)
+	else: show_mode("bag",item_index)
 	bag_message = "名前を戻した。" if value.strip_edges().is_empty() else "この冒険で同じ種類の道具にこの名前を使う。"
 	queue_redraw()
 
@@ -158,7 +194,8 @@ func choices() -> Array:
 			var indices := game.storable_indices(item_index)
 			return indices.map(func(i): return game.item_name(game.s.bag[i])) + ["戻る"]
 		"bundle_contents":
-			return game.s.bag[item_index].contents.map(func(item): return game.item_name(item)) + ["戻る"]
+			return game.s.bag[item_index].contents.map(func(item): return game.item_name(item)) + ["こじ開ける","戻る"]
+		"bundle_item": return stored_actions().map(func(a): return a[0]) + ["戻る"]
 		"bundle_pry": return ["こじ開ける", "キャンセル"]
 		"name": return ["決定", "キャンセル"]
 	return []
@@ -182,7 +219,7 @@ func take_turn(command: Callable, cue := ""):
 		queue_redraw()
 
 func choose():
-	if mode != "item" and (mode != "title" or cursor != 1): chime(660)
+	if not mode in ["item","bundle_item"] and (mode != "title" or cursor != 1): chime(660)
 	match mode:
 		"title":
 			if cursor == 1:
@@ -213,7 +250,7 @@ func choose():
 				chime("cancel")
 				show_mode("bag",item_index)
 				return
-			if commands[cursor][1] in ["name","put","contents","pry"]: chime("confirm")
+			if commands[cursor][1] in ["name","put","peek"]: chime("confirm")
 			match commands[cursor][1]:
 				"equip": take_turn(func(): return game.equip(item_index),"equip")
 				"eat": take_turn(func(): return game.eat(item_index),"eat")
@@ -228,8 +265,7 @@ func choose():
 					take_turn(func(): return game.drop_bag(item_index),cue)
 				"name": begin_name()
 				"put": show_mode("bundle_put")
-				"contents": show_mode("bundle_contents")
-				"pry": show_mode("bundle_pry", 1)
+				"peek": show_mode("bundle_contents")
 		"bundle_put":
 			var indices := game.storable_indices(item_index)
 			if not bundle_marks.is_empty():
@@ -239,11 +275,30 @@ func choose():
 			else: take_turn(func(): return game.put_bundle(item_index,indices[cursor]))
 		"bundle_contents":
 			var bundle: Dictionary = game.s.bag[item_index]
-			if cursor >= bundle.contents.size(): show_mode("item")
-			else: take_turn(func(): return game.get_bundle(item_index,cursor))
+			if cursor > bundle.contents.size(): show_mode("item")
+			elif cursor == bundle.contents.size(): show_mode("bundle_pry",1)
+			else:
+				var picked: int = cursor
+				show_mode("bundle_item")
+				stored_index = picked
+		"bundle_item":
+			var commands := stored_actions()
+			var inner := stored_index
+			if cursor >= commands.size():
+				chime("cancel")
+				show_mode("bundle_contents",maxi(inner,0))
+				return
+			var id: String = commands[cursor][1]
+			if id == "name":
+				chime("confirm")
+				begin_name()
+			else:
+				var cue: String = {"eat":"eat","shoot":"throw","throw":"throw"}.get(id,"confirm")
+				if id == "drop" and Items.type_of(stored()) == "trap": cue = "trap"
+				take_turn(func(): return game.use_stored(item_index,inner,id),cue)
 		"bundle_pry":
 			if cursor == 0: take_turn(func(): return game.pry_bundle(item_index))
-			else: show_mode("item")
+			else: show_mode("bundle_contents",game.s.bag[item_index].contents.size())
 		"foot":
 			if game.s.pos == game.s.stairs: show_mode("stairs")
 			elif game.s.items.has(game.s.pos):
@@ -257,6 +312,7 @@ func choose():
 				queued = 0
 				fx.clear()
 				fx_t = 0
+				pops.clear()
 				chime(990)
 			show_mode("play")
 			after_turn()
@@ -268,8 +324,15 @@ func back():
 		"menu","stairs": show_mode("play")
 		"bag": show_mode("menu")
 		"item": show_mode("bag",item_index)
-		"bundle_put","bundle_contents","bundle_pry": show_mode("item")
-		"name": show_mode("item")
+		"bundle_put","bundle_contents": show_mode("item")
+		"bundle_pry": show_mode("bundle_contents",game.s.bag[item_index].contents.size())
+		"bundle_item": show_mode("bundle_contents",maxi(stored_index,0))
+		"name":
+			if stored_index >= 0:
+				var inner := stored_index
+				show_mode("bundle_item")
+				stored_index = inner
+			else: show_mode("item")
 		"foot": show_mode("menu",1)
 
 func after_turn():
@@ -277,6 +340,7 @@ func after_turn():
 		fx = game.effects.duplicate()
 		fx_t = .35
 		game.effects.clear()
+	take_popups()
 	if game.s.hp <= 0:
 		var ending := game.note
 		var lost_floor: int = game.s.floor
@@ -285,6 +349,7 @@ func after_turn():
 		finish_walk()
 		fx.clear()
 		fx_t = 0
+		pops.clear()
 		swing = 0
 		held = 0
 		queued = 0
@@ -294,6 +359,34 @@ func after_turn():
 		chime("death")
 	art.queue_redraw()
 	queue_redraw()
+
+## このターンに出た数値を受け取る。同じマスに重なる分は少しずつ上へずらす。
+func take_popups():
+	var stacked := {}
+	for pop in game.popups:
+		if not game.vision_visible(pop.pos): continue
+		var row: int = stacked.get(pop.pos,0)
+		stacked[pop.pos] = row + 1
+		pops.append({"pos":pop.pos, "amount":pop.amount, "heal":pop.heal, "row":row, "t":POP_TIME})
+	game.popups.clear()
+
+## art.gd world() と同じ座標変換（480×270の絵を3倍で表示している）。
+func world_origin() -> Vector2:
+	var hero: Vector2 = view_pos()
+	var view: Vector2 = Vector2(4.5,clampf(hero.y,3.5,5.55)) if game.s.get("area","dungeon")=="field" else hero
+	return (Vector2(228,123) - view*24).round()
+
+func damage_numbers():
+	if pops.is_empty(): return
+	var origin := world_origin()
+	for pop in pops:
+		var age: float = 1.0 - pop.t/POP_TIME
+		var at: Vector2 = (origin + Vector2(pop.pos)*24 + Vector2(12,3 - age*10 - pop.row*6))*3
+		var tint := Color("7dea7a" if pop.heal else "ff5a4d")
+		tint.a = clampf(pop.t/(POP_TIME*.35),0,1)
+		var text: String = ("+%d" if pop.heal else "-%d") % pop.amount
+		draw_string_outline(font,at-Vector2(60,0),text,HORIZONTAL_ALIGNMENT_CENTER,120,26,6,Color(.1,.06,.14,tint.a))
+		draw_string(font,at-Vector2(60,0),text,HORIZONTAL_ALIGNMENT_CENTER,120,26,tint)
 
 ## 行動前の位置を覚えておき、行動後にそこから滑らかに動かす。
 func snapshot() -> Dictionary:
@@ -378,6 +471,10 @@ func _process(delta):
 			do_wait()
 			wait_delay = .16
 	next_draw -= delta
+	if not pops.is_empty():
+		for pop in pops: pop.t -= delta
+		pops = pops.filter(func(entry): return entry.t > 0)
+		queue_redraw()
 	var busy := walking() or swing > 0 or flash > 0 or fx_t > 0
 	if walking():
 		walk_t += delta / walk_len
@@ -602,17 +699,19 @@ func hud():
 	bar(540,"体力",s.hp,s.max_hp,"ed6363","%d/%d"%[s.hp,s.max_hp])
 	bar(997,"満腹度",s.food,s.max_food,"f4b348","%d%%"%ceili(100.0*s.food/s.max_food))
 	rect(1199,105,212,155,"21172bee")
+	# 小地図は探索済みの範囲だけ。敵・NPC・仲間は今の視界にいる時だけ出す。
 	for p in s.walk:
-		if game.vision_visible(p): rect(1207+p.x*5,114+p.y*5,5,5,"956a6c")
+		if game.is_explored(p): rect(1207+p.x*5,114+p.y*5,5,5,"956a6c")
 	for p in s.water:
-		if game.vision_visible(p): rect(1207+p.x*5,114+p.y*5,5,5,"4595b4")
+		if game.is_explored(p): rect(1207+p.x*5,114+p.y*5,5,5,"4595b4")
 	for p in s.items:
-		if game.vision_visible(p): rect(1207+p.x*5,114+p.y*5,5,5,"72dce6")
+		if game.is_explored(p): rect(1207+p.x*5,114+p.y*5,5,5,"72dce6")
 	for p in s.traps:
-		if game.vision_visible(p): rect(1207+p.x*5,114+p.y*5,5,5,"ed8daa")
-	for e in s.enemies:
-		if game.vision_visible(e.pos): rect(1207+e.pos.x*5,114+e.pos.y*5,5,5,"bade72")
-	if game.vision_visible(s.stairs): rect(1206+s.stairs.x*5,113+s.stairs.y*5,7,7,GOLD)
+		if game.is_explored(p): rect(1207+p.x*5,114+p.y*5,5,5,"ed8daa")
+	for group in [["enemies","bade72"],["npcs","c59cf5"],["allies","ffa64d"]]:
+		for actor in s.get(group[0],[]):
+			if actor.hp > 0 and game.in_sight(actor.pos): rect(1207+actor.pos.x*5,114+actor.pos.y*5,5,5,group[1])
+	if game.is_explored(s.stairs): rect(1206+s.stairs.x*5,113+s.stairs.y*5,7,7,GOLD)
 	rect(1205+s.pos.x*5,112+s.pos.y*5,9,9,"ffffff")
 	var buffs := status_summary()
 	var ammo := game.selected_shot()
@@ -633,7 +732,7 @@ func hud():
 	centered("QWE / A D / ZSC　移動　　K＋移動　ダッシュ　　U＋移動　方向　　J　攻撃　　K＋J　足踏み　　L　遠距離　　I　持ち物",720,784,20,MUTED,1400)
 
 func is_item_modal() -> bool:
-	return mode in ["bag","item","bundle_put","bundle_contents","bundle_pry","name"]
+	return mode in ["bag","item","bundle_put","bundle_contents","bundle_item","bundle_pry","name"]
 
 func name_button(i: int) -> Rect2:
 	return Rect2(427+306*i,448,280,52)
@@ -668,7 +767,7 @@ func inventory_grid():
 		var bundle: Dictionary = bag[item_index]
 		count_text = "空き  %d / %d" % [Items.spec(bundle.kind).capacity - bundle.used,Items.spec(bundle.kind).capacity]
 		heading = "入れる道具" if mode == "bundle_put" else "中にある道具"
-		hint = "L  複数選択・解除　　 J  入れる　　 K  戻る" if mode == "bundle_put" else "J  取り出す　　 K  戻る"
+		hint = "L  複数選択・解除　　 J  入れる　　 K  戻る" if mode == "bundle_put" else "J  道具を選ぶ　　 K  戻る"
 	panel(148,88,1144,619)
 	label("冒険の手帳   /   PACK",180,126,18,MUTED)
 	label(heading,178,175,36,CREAM)
@@ -683,7 +782,7 @@ func inventory_grid():
 		label("%02d"%(i+1),x+10,y+23,16,GOLD if active else "ab8691")
 		if i >= n: continue
 		if item.is_empty():
-			label("戻る",x+66,y+24,20,MUTED)
+			label(rows[i],x+66,y+24,20,MUTED)
 			continue
 		draw_texture_rect(Art.category_icon(item),Rect2(x+42,y+4,26,26),false)
 		var badge := ""
@@ -697,6 +796,9 @@ func inventory_grid():
 			centered(badge,x+492,y+23,16,"b8f6ce",56)
 	var entry := inventory_entry(cursor)
 	var description := game.item_details(entry) if not entry.is_empty() else ("道具を拾うとここに並びます。" if bag.is_empty() else "K で戻れます。")
+	if mode == "bundle_contents":
+		if not entry.is_empty(): description = "J で取り出す・使う。　" + description
+		elif cursor == n-2: description = "こじ開けられるバンドルなら、壊して中身を床に出す。"
 	if mode == "bundle_put":
 		label("選択 %d 個　・　Lで印をつけた順に入れます。" % bundle_marks.size(),181,608,21,CREAM)
 		var b := batch_button()
@@ -710,7 +812,7 @@ func inventory_grid():
 	label("W/S  上下　 A/D  左右　　 "+hint,181,678,19,GOLD)
 
 func name_dialog():
-	var item: Dictionary = game.s.bag[item_index]
+	var item := target_item()
 	panel(342,168,756,437)
 	centered("道具に名づけ",720,239,38,GOLD,670)
 	centered(game.item_name(item),720,305,24,game.item_color(item),645)
@@ -748,8 +850,8 @@ func modal():
 	var sub := ""
 	var title_color := GOLD
 	if high:
-		var item: Dictionary = s.bag[item_index]
-		if mode == "item": sub = game.item_details(item)
+		var item: Dictionary = target_item() if mode == "bundle_item" else s.bag[item_index]
+		if mode in ["item","bundle_item"]: sub = game.item_details(item)
 		elif mode == "bundle_pry": sub = "こじ開けられるバンドルの場合、壊して中の%d個を床に出します。" % item.contents.size()
 		titles[mode] = game.item_name(item)
 		title_color = game.item_color(item)
@@ -772,5 +874,6 @@ func _draw():
 		title()
 		return
 	if flash>0: rect(0,0,1440,810,Color(1,.2,.1,flash))
+	damage_numbers()
 	hud()
 	if mode!="play": modal()

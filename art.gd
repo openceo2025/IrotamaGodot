@@ -600,9 +600,6 @@ func world():
 		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"30283c60")
 		monster(e.kind, a.x, a.y+1+roundi(sin(tick*4+e.id)) - (3 if floating else 0))
 		condition_marks(a,e.get("conditions",{}),s.turns)
-		if e.hp < e.max_hp:
-			box(a.x+3,a.y-3,18,3,NIGHT)
-			box(a.x+4,a.y-2,roundi(16.0*e.hp/e.max_hp),1,"ff7561")
 	var hero := offset + Vector2i((hero_view*24).round()) + Vector2i(12,12)
 	box(hero.x-9,hero.y+5,18,5,"30283c69")
 	var push: Vector2i = s.face*roundi(app.swing*4)

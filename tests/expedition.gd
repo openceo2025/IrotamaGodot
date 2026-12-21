@@ -128,10 +128,10 @@ func turns():
 	g.start(73)
 	var s := g.s
 	s.enemies.clear()
-	for i in 9: g.wait_turn()
-	check(s.enemies.is_empty(),"no respawn before ten turns")
+	for i in 39: g.wait_turn()
+	check(s.enemies.is_empty(),"no respawn before forty turns on 1F")
 	g.wait_turn()
-	check(s.enemies.size()==1,"one respawn on tenth turn")
+	check(s.enemies.size()==1,"one respawn on fortieth turn")
 	while s.enemies.size()<15: check(g.spawn_floor_enemy(g.rng),"able to repopulate")
 	check(not g.spawn_floor_enemy(g.rng) and s.enemies.size()==15,"cap15")
 	s.enemies.clear()

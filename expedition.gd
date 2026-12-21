@@ -129,6 +129,7 @@ static func build_field(s: Dictionary):
 	s.scent = []
 	s.scent_step = 0
 	s.floor_turns = 0
+	s.explored = {}
 	for x in 10:
 		for y in 10:
 			s.walk[Vector2i(x,y)] = true
