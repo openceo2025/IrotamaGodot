@@ -18,6 +18,12 @@ func run():
 		g.s.hp = 17
 		g.s.conditions["検証"] = 4
 		g.s.bag = [{"kind":"盾","plus":0},{"kind":"剣","plus":0}]
+		g.s.bag.append({"kind":"バンドル","used":1,"contents":[{"kind":"氷の結晶","count":3}]})
+		g.ready_ammo(2,0)
+		var start: Vector2i = g.s.pos
+		g.set_position(g.s.stairs)
+		g.set_position(start)
+		g.s.floor_turns = 39
 		g.s.gear = {"盾":0,"剣":1}
 		g.s.enemies[0].hp = 2
 		g.s.enemies[0].atk = 6
@@ -37,10 +43,18 @@ func run():
 		if app.mode!="play" or g.s.hp!=17 or g.s.food!=512 or g.s.enemies[0].hp!=2 or g.s.enemies[0].atk!=6 or g.s.conditions.get("検証")!=4 or g.attack_power()!=7 or g.defense()!=3 or g.s.floor!=2 or g.s.face!=Vector2i.UP:
 			quit(1)
 			return
+		if g.shot_source()!=Vector2i(2,0) or not g.s.explored.has(g.s.stairs) or g.s.floor_turns!=39:
+			quit(1)
+			return
 		if not g.suspend() or FileAccess.get_sha256(g.save_path)!=digest:
 			quit(1)
 			return
 		print("restored ", digest)
+		g.s.enemies.clear()
+		g.wait_turn()
+		if g.s.enemies.size()!=1 or g.s.floor_turns!=40:
+			quit(1)
+			return
 		DirAccess.remove_absolute(g.save_path)
 	await create_timer(.25).timeout
 	quit()

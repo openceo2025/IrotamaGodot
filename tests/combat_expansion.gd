@@ -320,8 +320,9 @@ func check_traps():
 	expect(g.free_drop_cells(p).has(p),false,"bundle/loot never hides armed trap")
 	s.bag = [{"kind":"識別のバンドル","used":1,"contents":[Items.make("ナイフ",2)]}]
 	s.pos = p
-	g.pry_bundle(0)
-	expect([s.items.has(p),s.traps.has(p),s.items.size()],[false,true,1],"pry exits onto nearby free tile while on armed trap")
+	expect(g.drop_bag(0,0),false,"cannot drop a stored item onto an armed trap")
+	expect(g.throw_item(0,0),true,"can throw a stored item past the trap")
+	expect([s.items.has(p),s.traps.has(p),s.items.size(),s.bag[0].used],[false,true,1,0],"throw lands elsewhere and frees one slot")
 	s.pos = p+Vector2i.UP
 	s.traps[p]={"kind":"あんこわな","uses":3}
 	var fast: Dictionary = g.spawn("青猫",p)

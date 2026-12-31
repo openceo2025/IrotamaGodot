@@ -38,6 +38,7 @@ static func known(s: Dictionary, item: Dictionary) -> bool:
 	return item.get("known", false) or s.get("identified_kinds", {}).get(item.kind, false)
 
 static func can_name(s: Dictionary, item: Dictionary) -> bool:
+	if Items.type_of(item) == "bundle": return true
 	return not item.is_empty() and Items.slot_of(item) == "" and not known(s,item)
 
 func display(s: Dictionary, item: Dictionary) -> String:
@@ -47,17 +48,16 @@ func display(s: Dictionary, item: Dictionary) -> String:
 	var type := Items.type_of(item)
 	if Items.slot_of(item) != "":
 		return "%s%+d" % [kind,item.get("plus",0)] if known(s,item) else kind
-	var label := kind
-	if not known(s,item):
-		label = s.get("user_names",{}).get(kind, "")
-		if label == "": label = appearance(s.get("identity_seed",s.get("seed",0)),kind,type)
+	var label: String = s.get("user_names",{}).get(kind, "") if can_name(s,item) else ""
+	if label == "":
+		label = kind if known(s,item) else appearance(s.get("identity_seed",s.get("seed",0)),kind,type)
 	if type in ["shot","crystal"]: return "%s ×%d" % [label,item.count]
 	if type == "bundle": return "%s [%d/%d]" % [label,item.used,Items.spec(kind).capacity]
 	return label
 
 static func color(s: Dictionary, item: Dictionary) -> String:
-	if known(s,item): return KNOWN
-	return NAMED if can_name(s,item) and s.get("user_names",{}).has(item.kind) else UNKNOWN
+	if can_name(s,item) and s.get("user_names",{}).has(item.kind): return NAMED
+	return KNOWN if known(s,item) else UNKNOWN
 
 static func identify(s: Dictionary, item: Dictionary):
 	if Items.slot_of(item) != "":

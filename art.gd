@@ -558,15 +558,19 @@ func condition_marks(a:Vector2i, conditions:Dictionary, turn:int):
 		box(x,y+2,5,3,NIGHT); box(x,y+2,5,1,"e6bfdb"); box(x+1,y+3,3,1,"d6a4c5")
 
 func _seen(p:Vector2i) -> bool:
-	return app.game.vision_visible(p) if app.game.has_method("vision_visible") else true
+	return app.display_game.vision_visible(p)
 
-func world():
-	var s: Dictionary = app.game.s
+func camera_center() -> Vector2:
 	var hero_view: Vector2 = app.view_pos()
-	var field: bool = s.get("area","dungeon")=="field"
 	# Frame the small island between the HUD and the log. The cave is visible on
 	# arrival and the player stays clear of the overlays even at its coast.
-	var view := Vector2(4.5,clampf(hero_view.y,3.5,5.55)) if field else hero_view
+	return Vector2(4.5,clampf(hero_view.y,3.5,5.55)) if app.display_game.s.area=="field" else hero_view
+
+func world():
+	var s: Dictionary = app.display_game.s
+	var hero_view: Vector2 = app.view_pos()
+	var field: bool = s.get("area","dungeon")=="field"
+	var view := camera_center()
 	var offset: Vector2i = Vector2i((Vector2(228,123) - view*24).round())
 	var center := Vector2i(view.round())
 	var biome: String = s.get("biome","洞窟")
@@ -600,16 +604,21 @@ func world():
 		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"30283c60")
 		monster(e.kind, a.x, a.y+1+roundi(sin(tick*4+e.id)) - (3 if floating else 0))
 		condition_marks(a,e.get("conditions",{}),s.turns)
-		if e.hp < e.max_hp:
-			box(a.x+3,a.y-3,18,3,NIGHT)
-			box(a.x+4,a.y-2,roundi(16.0*e.hp/e.max_hp),1,"ff7561")
+	for group in ["npcs","allies"]:
+		var tint := {"w":"ffb186","s":"ed8367","d":"c55b50"} if group=="npcs" else {"w":"ddcfff","s":"b99ce9","d":"8368bb"}
+		for actor in s.get(group,[]):
+			if actor.hp <= 0 or not _seen(actor.pos): continue
+			var a: Vector2i = offset + actor.pos*24
+			box(a.x+4,a.y+17,16,4,"30283c60")
+			stamp(WHITE,a.x+3,a.y+3+roundi(sin(tick*3)),1,tint)
+			condition_marks(a,actor.get("conditions",{}),s.turns)
 	var hero := offset + Vector2i((hero_view*24).round()) + Vector2i(12,12)
 	box(hero.x-9,hero.y+5,18,5,"30283c69")
 	var push: Vector2i = s.face*roundi(app.swing*4)
 	var hop := -roundi(absf(sin(app.walk_t*PI))*3) if app.walking() else roundi(sin(tick*3))
 	var hero_tint := {}
-	if app.game.timed("protection"): hero_tint = {"s":"b9e7de","d":"83bbc6"}
-	if app.game.timed("sleep"): hero_tint["w"] = "dfd3ef"
+	if app.display_game.timed("protection"): hero_tint = {"s":"b9e7de","d":"83bbc6"}
+	if app.display_game.timed("sleep"): hero_tint["w"] = "dfd3ef"
 	stamp(WHITE,hero.x-9+push.x,hero.y-9+push.y+hop,1,hero_tint)
 	var tip: Vector2i = hero+s.face*11
 	disc(tip.x,tip.y+hop,3,NIGHT)
