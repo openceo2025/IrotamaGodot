@@ -7,6 +7,7 @@ const ZONES := [[2,"平原"],[4,"森"],[6,"洞穴"],[8,"雪"],[10,"谷"],[12,"�
 # 例外は指定されるまで登録しない。階設定はダンジョン設定を上書きする。
 # {id: {"obscured":true, "fixed_seed":int, "floors":{3:{"obscured":false,"fixed_seed":int}}}}
 const RULES := {}
+const CASTLE_GATE := Vector2i(2,2)
 
 static func rules(dungeon_id: String, floor_number: int, definitions: Dictionary = RULES) -> Dictionary:
 	var all_rules: Dictionary = definitions.get(dungeon_id,{})

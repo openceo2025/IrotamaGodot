@@ -22,7 +22,7 @@ func run():
 		g.s.gold=714
 		g.s.scent=[{"pos":g.s.pos,"step":1}]
 		g.s.scent_step=1
-		app.show_mode("menu",2)
+		app.show_mode("menu",3)
 		app.choose()
 		if app.mode!="title" or not g.has_save(): quit(6); return
 	elif "resume_death" in stage:

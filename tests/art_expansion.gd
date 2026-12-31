@@ -24,8 +24,13 @@ class PixelCanvas extends "res://art.gd":
 					pixels.set_pixel(xx,yy,pixels.get_pixel(xx,yy).blend(tint))
 	func paint_tile_base(x:int,y:int,biome:String,kind:String,v:int):
 		var key := "%s/%s/%d"%[biome,kind,v]
-		if not rgb_tiles.has(key): rgb_tiles[key] = Terrain.base(biome,kind,v)
-		pixels.blit_rect(rgb_tiles[key],Rect2i(0,0,24,24),Vector2i(x,y))
+		var tall := kind in ["wall","interior"]
+		if not rgb_tiles.has(key):
+			var im := Terrain.base(biome,kind,v)
+			if not tall: im.resize(CELL.x,CELL.y,Image.INTERPOLATE_NEAREST)
+			rgb_tiles[key] = im
+		var image: Image = rgb_tiles[key]
+		pixels.blit_rect(image,Rect2i(Vector2i.ZERO,image.get_size()),Vector2i(x,y-8 if tall else y))
 	func item_sprite(item:Dictionary,x:int,y:int):
 		pixels.blend_rect(icon_image(icon_key(item)),Rect2i(0,0,16,16),Vector2i(x+4,y+4))
 
@@ -78,7 +83,7 @@ func audio_checks():
 	if "fixtures" in OS.get_cmdline_user_args(): sorted.save_to_wav("user://art-sort.wav")
 
 func graphics_checks():
-	var atlas := Image.create_empty(7*24,3*Terrain.BIOMES.size()*24,false,Image.FORMAT_RGBA8)
+	var atlas := Image.create_empty(12*32,3*Terrain.BIOMES.size()*32,false,Image.FORMAT_RGBA8)
 	var floor_ids: Array = []
 	var wall_ids: Array = []
 	var line := 0
@@ -90,10 +95,11 @@ func graphics_checks():
 		check(top!=Terrain.base(name_,"floor",4).get_data(),"natural variants: "+name_)
 		check(top==Terrain.base(name_,"floor",2).get_data(),"no time/RNG-dependent pattern")
 		floor_ids.append(top); wall_ids.append(edge)
-		for k in 7:
+		for k in 12:
 			for j in 3:
 				var im := Terrain.base(name_,["interior","wall","floor"][j],k)
-				atlas.blit_rect(im,Rect2i(0,0,24,24),Vector2i(k*24,(line+j)*24))
+				check(im.get_size()==Vector2i(32,32),"32x32 texture "+name_)
+				atlas.blit_rect(im,Rect2i(0,0,32,32),Vector2i(k*32,(line+j)*32))
 		line+=3
 	var expected: Dictionary = {}
 	for name_ in Items.CATALOG:
@@ -128,7 +134,8 @@ func run():
 	canvas.tick = 0
 	canvas.world()
 	check(canvas.pixels.get_pixel(20,86)!=canvas.pixels.get_pixel(210,90),"coast is visibly different from grass")
-	check(canvas.pixels.get_pixel(301,47)==Color(Art.CAVE_PAL["#"]) or Color(Art.CAVE_PAL["#"]) in colors(canvas.pixels,Rect2i(282,34,38,32)),"cave mouth visible below HUD on first step")
+	check(Color(Art.CAVE_PAL["#"]) in colors(canvas.pixels,Rect2i(306,34,28,32)),"cave mouth visible below HUD on first step")
+	check(Color(Art.GOLD) in colors(canvas.pixels,Rect2i(144,29,32,32)),"western castle visible below HUD")
 	if "fixtures" in OS.get_cmdline_user_args(): canvas.pixels.save_png("user://art-field.png")
 	for i in 5:
 		app.finish_walk()
@@ -145,13 +152,13 @@ func run():
 	g.s.items.erase(at)
 	g.s.traps.erase(at)
 	canvas.world()
-	var empty := canvas.pixels.get_region(Rect2i(252,123,24,24)).get_data()
+	var empty := canvas.pixels.get_region(Rect2i(256,123,32,24)).get_data()
 	g.s.items[at]=Items.make("ずんだわな")
 	canvas.world()
-	var packed_trap := canvas.pixels.get_region(Rect2i(252,123,24,24)).get_data()
+	var packed_trap := canvas.pixels.get_region(Rect2i(256,123,32,24)).get_data()
 	g.s.items.erase(at); g.s.traps[at]={"kind":"ずんだわな","uses":3}
 	canvas.world()
-	var armed := canvas.pixels.get_region(Rect2i(252,123,24,24)).get_data()
+	var armed := canvas.pixels.get_region(Rect2i(256,123,32,24)).get_data()
 	check(armed!=packed_trap and empty!=armed,"unarmed loot, installed plate, and empty floor differ")
 	if "fixtures" in OS.get_cmdline_user_args(): canvas.pixels.save_png("user://art-dungeon.png")
 	# A restrictive corridor only reveals the immediate neighbours; overlays may not leak.
@@ -159,7 +166,7 @@ func run():
 	g.s.traps[far]={"kind":"あんこわな","uses":1}; g.s.items[far]=Items.make("氷の結晶")
 	g.spawn("ずんだもち",far)
 	canvas.world()
-	var fog := colors(canvas.pixels,Rect2i(300,123,24,24))
+	var fog := colors(canvas.pixels,Rect2i(320,123,32,24))
 	check(fog.size()==1 and fog[0]==Color("241e30"),"fog hides terrain, items, armed traps and enemies")
 	canvas.free()
 	app.queue_free()

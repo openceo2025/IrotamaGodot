@@ -1,6 +1,7 @@
 extends RefCounted
 ## 道具の定義。床落ちの重み・階層と、道具そのものの効果を分離する。
 ## 攻／防は装備の加算値。印はこの時点では固有の枠数（合成するのは強化値のみ）。
+const STAPLE_FOODS := ["小さなまんじゅう","まんじゅう","大きなまんじゅう"]
 const CATALOG := {
 	"剣": {"type":"weapon", "power":3, "marks":0, "description":"旧版の剣。"},
 	"盾": {"type":"shield", "power":2, "marks":0, "description":"旧版の盾。"},
@@ -10,7 +11,7 @@ const CATALOG := {
 	"ダブルソード": {"type":"weapon", "power":10, "marks":4, "min":1, "weight":14, "rarity":"普通", "double":0.25, "description":"25%の確率で追加で半分のダメージ。"},
 	"あんこの斧": {"type":"weapon", "power":30, "marks":12, "min":10, "weight":14, "rarity":"普通", "two_handed":true, "hunger":6, "description":"満腹度の減りが2倍。盾と同時に装備できない。"},
 	"ピコピコハンマー": {"type":"weapon", "power":4, "marks":15, "min":1, "weight":18, "rarity":"普通", "instakill":["yama","mogu"], "description":"やまー系・モグルン系を一撃で倒す。"},
-	"ロングスピア": {"type":"weapon", "power":10, "marks":10, "min":1, "weight":6, "rarity":"少しレア", "reach":2, "description":"敵を貫通し、2マス先まで攻撃。壁は貫通しない。"},
+	"ロングスピア": {"type":"weapon", "power":10, "marks":10, "min":1, "weight":6, "rarity":"少しレア", "reach":2, "description":"体力満タンの時だけ敵を貫通して2マス先まで届く。壁は貫通しない。"},
 	"きね": {"type":"weapon", "power":15, "marks":2, "min":1, "weight":1.6, "rarity":"かなりレア", "slays":["zunda","kinako","anko","bomb","king"], "description":"3種の餅・爆弾まんじゅう系・まんじゅうキングに2倍。"},
 	"まんじゅうの宝刀": {"type":"weapon", "power":20, "marks":4, "min":15, "weight":0.18, "rarity":"極めてレア", "mastery":true, "description":"3種の餅を各3体：全回復・満タンで粉・攻撃2倍30ターン。"},
 	"木の盾": {"type":"shield", "power":3, "marks":10, "min":1, "max":80, "weight":55, "rarity":"一番よく出る", "rustproof":true, "description":"さびない。"},
@@ -52,6 +53,10 @@ const CATALOG := {
 	"魔法のバンドル": {"type":"bundle", "capacity":4, "magic":true, "min":1, "weight":5, "description":"入れた道具が、レア度に関係なく別の道具に変化。"},
 	"識別のバンドル": {"type":"bundle", "capacity":3, "identify":true, "min":1, "weight":7, "description":"入れた道具を識別する。のぞくと中身を使ったり取り出したりできる。"},
 	"合成のバンドル": {"type":"bundle", "capacity":5, "merge":true, "min":1, "weight":1.2, "rarity":"かなりレア", "description":"最初の同種装備に強化値を加える。計5回入れられる。"},
+	"ローンの葉っぱ": {"type":"leaf","leaf":"damage","min":1,"weight":40,"description":"部屋と入口の敵全員に45ダメージ。通路では周囲1マスに届く。"},
+	"ほろらるの葉っぱ": {"type":"leaf","leaf":"ice","min":1,"weight":17,"description":"部屋と入口の敵全員を凍らせる。通路では周囲1マスに届く。"},
+	"黄金の葉っぱ": {"type":"leaf","leaf":"gold","min":1,"weight":17,"description":"装備中の剣と盾の強化値が80％で＋1、20％で＋3される。"},
+	"呪いの葉っぱ": {"type":"leaf","leaf":"curse","min":20,"weight":0.7,"description":"投げて当てた一族の出現を封じる。別の一族を封じると前の呪いは解ける。読むと消える。"},
 }
 
 static func spec(kind: String) -> Dictionary:
@@ -85,10 +90,11 @@ static func make(kind: String, amount := 0) -> Dictionary:
 		"bundle": return {"kind":kind, "contents":[], "used":0}
 	return {"kind":kind}
 
-static func random_floor_item(rng: RandomNumberGenerator, floor_number: int, category := "") -> Dictionary:
+static func random_floor_item(rng: RandomNumberGenerator, floor_number: int, category := "", no_staples := false) -> Dictionary:
 	var weights := {}
 	var total := 0.0
 	for kind in CATALOG:
+		if no_staples and kind in STAPLE_FOODS: continue
 		var data: Dictionary = CATALOG[kind]
 		if not data.has("weight") or floor_number < data.min or floor_number > data.get("max", 99999999):
 			continue
@@ -110,9 +116,10 @@ static func floor_instance(rng: RandomNumberGenerator, kind: String, _floor_numb
 		item.known = false
 	return item
 
-static func magic_result(rng: RandomNumberGenerator, original: Dictionary) -> Dictionary:
+static func magic_result(rng: RandomNumberGenerator, original: Dictionary, no_staples := false) -> Dictionary:
 	var kinds := []
 	for kind in CATALOG:
+		if no_staples and kind in STAPLE_FOODS: continue
 		var data: Dictionary = CATALOG[kind]
 		# 魔法だけは出現階・重みを無視。それ自体とバンドルには化けない。
 		if data.has("weight") and data.type != "bundle" and kind != original.kind:
@@ -140,5 +147,5 @@ static func valid(item: Variant, nested := false, ground := false) -> bool:
 				slots += content.get("merge_slots",1)
 			if slots > item.used: return false
 			return true
-		"food", "trap": return true
+		"food", "trap", "leaf": return true
 	return false

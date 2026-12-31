@@ -37,6 +37,7 @@ func shot(id):
 func launch():
 	app = Main.instantiate()
 	app.game.save_path = save_file
+	app.options.path = ""
 	root.add_child(app)
 	await process_frame
 
@@ -71,7 +72,7 @@ func maps():
 			check(game.s.walk.has(e.pos) or (game.s.water.has(e.pos) and Monsters.MONSTERS[e.kind].get("swim",false)), "spawn on usable terrain")
 	check(Monsters.roster(1) == ["ずんだもち","ずんだもち中","きなこもち","くさー"], "roster 1")
 	check("やまー子分" in Monsters.roster(4) and "ドリンク" in Monsters.roster(6), "updated roster names")
-	check(Monsters.roster(17) == ["緑猫","エンスト"] and "餅魚" in Monsters.roster(18), "completed roster and deep roster")
+	check(Monsters.roster(17) == ["緑猫","スーパースネーク","エンスト","まんじゅう兵の亡骸","レッドやまー","うーさーきー","火山","ブルーパイナップルン","スリープキャット"] and "餅小魚" in Monsters.roster(18), "completed roster and deep roster")
 	print("100 maps + tables checked")
 
 ## An explicit open training room for combat/input regressions; generation is tested separately.
@@ -177,7 +178,7 @@ func monsters():
 	s.pos = g.s.stairs
 	e = fight(g, "マネキネコ", s.pos + Vector2i.LEFT)
 	g.end_turn()
-	check(s.gold == 100 and e.loot == 200 and e.flee and g.distance(e.pos, s.pos) > 6, "steal")
+	check(s.gold == 100 and e.loot == 200 and g.distance(e.pos, s.pos) == 1, "cat steals and stays")
 	e.pos = s.pos + Vector2i.LEFT
 	e.hp = 1
 	s.face = Vector2i.LEFT
@@ -267,7 +268,7 @@ func run():
 	check(s.bag==[{"kind":"剣","plus":0}] and app.mode=="play","underfoot")
 	s.items[s.pos+Vector2i.LEFT]={"kind":"盾","plus":0}
 	tap(KEY_A)
-	await create_timer(.3).timeout
+	await create_timer(app.WALK_TIME+.08).timeout
 	check(s.bag.size()==2 and s.bag[1].kind=="盾","walk pickup")
 
 	tap(KEY_I)
@@ -295,11 +296,13 @@ func run():
 	tap(KEY_J)
 	check(s.hp==15-g.hit_damage(4,g.defense()) and z.hp==1,"hit hp %d enemy %d" % [s.hp, z.hp])
 	tap(KEY_J)
+	check(s.xp==0 and z.hp==1,"second attack waits for recovery")
+	await create_timer(app.ATTACK_PAUSE+.06).timeout
 	check(s.xp==3 and s.enemies.is_empty(),"kill")
 	s.gold = 0
 	s.items[s.pos+Vector2i.RIGHT] = {"kind":"円","amount":80}
 	tap(KEY_D)
-	await create_timer(.5).timeout
+	await create_timer(app.ATTACK_PAUSE+app.WALK_TIME+.12).timeout
 	check(s.gold==80,"gold pickup")
 	s.pos=s.stairs-Vector2i.RIGHT
 	s.enemies.clear()
@@ -341,5 +344,8 @@ func run():
 		app.finish_walk()
 	check(app.mode=="play" and app.game.s.floor==1 and app.game.s.hp==15,"re-enter from field")
 	await create_timer(.25).timeout
+	app.queue_free()
+	await process_frame
+	if DisplayServer.get_name()!="headless": await create_timer(.18).timeout
 	print("INPUT / COMBAT / STAIRS / SAVE failures=",failures)
 	quit(1 if failures else 0)

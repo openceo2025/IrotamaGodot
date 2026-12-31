@@ -28,7 +28,7 @@ func run():
 		g.s.enemies[0].hp = 2
 		g.s.enemies[0].atk = 6
 		g.s.face = Vector2i.UP
-		app.show_mode("menu",2)
+		app.show_mode("menu",3)
 		app.choose()
 		if app.mode != "title" or not g.has_save():
 			quit(1)

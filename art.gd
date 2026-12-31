@@ -3,6 +3,11 @@ extends Node2D
 const Monsters = preload("res://monsters.gd")
 const Items = preload("res://items.gd")
 const Terrain = preload("res://terrain_art.gd")
+const Expedition = preload("res://expedition.gd")
+## 原画は32×32。地面の奥行きを3/4に縮め、壁の上側を8px高くする。
+const CELL := Vector2i(32,24)
+const CENTER := Vector2i(16,12)
+const SPRITE := Vector2i(4,0)
 static var _item_cache := {}
 var _tile_cache := {}
 var app
@@ -82,10 +87,37 @@ const CAVE_MOUTH = [
 	"#dds###bbbssssssbb#ddsd#"," ####bbddssssssssddbb## "]
 const CAVE_PAL := {"#":"28273a","h":"b5c775","g":"849b61","m":"6b8960","l":"526e59",
 	"d":"746960","s":"978a72","b":"493e46"}
-const ICONS := {"weapon":SWORD,"shield":SHIELD,"food":BUN,"shot":AMMO,"crystal":CRYSTAL,
+const LEAF := [
+	"         ###","     ####hg#","   ##hhgggm#","  #hhgggwgm#",
+	" #hhgggwgml#"," #hgggwgmml#"," #gggwgmmll#"," #ggwgmmll# ",
+	" #gwgmmll#  ","  #glll##   "," #l####     ","##          "]
+const ICONS := {"leaf":LEAF,"weapon":SWORD,"shield":SHIELD,"food":BUN,"shot":AMMO,"crystal":CRYSTAL,
 	"trap":TRAP,"bundle":BUNDLE,"coin":COIN}
 ## モンスターの形。文字の色はモンスターごとのパレットで決まる。
 const SHAPES = {
+	"aurora":[
+		"       #       ","      #y#      ","     #hyx#     ","  ###xyxm###   ",
+		" #hyyyyyymmm#  ","#hxxxxxxxxxms# ","#hmmmmmmmmmms# ",
+		"#mm#mmmmm#mms# ","#mm#mmmmm#mms# ","#myym###myyms# ",
+		" #xxxxxxxxxs#  ","  #ssssssss#   ","   ########    "],
+	"daruma":[
+		"      #x#      ","   ###xhx###   ","  #hhmmmmmms#  ",
+		" #hmmmmmmmmms# "," #mxxxxxxxxxm# ","#mx##xxxxx##xm#",
+		"#mxhx#xxx#xhxm#","#mxxeexxxeexxm#","#smxx#####xxms#",
+		"#smmxxxxxxxmms#"," #mmyymxmmyym# "," #smymxxxmymms#",
+		"  #ssmmxmmss#  ","   #########   "],
+	"waraji":[
+		"     ######     ","   ##hhhhmh##   ","  #hhm#mm#mmm#  ",
+		" #hmm#hhmm#mmm# "," #mm#mmmmmm#mms#","#hm#hhmmmmm#sms#",
+		"#mm#mmmmmms#mss#","#s#ssssssss#sss#"," ##xx####xx#### ",
+		" #x#xxmmxx#xs#  ","#ys###ss###ssy# "," ## #x##x# ##   ",
+		"     #  #       "],
+	"electric":[
+		"    #     #    "," #  #x#  #x#   "," #x##hx##xx# # ",
+		" #xxhhhhhxx##x#","  #hhmmmmhmxx# "," #hmmmmmmmmms# ",
+		"#xhm##mmm##msx#"," #hmxemmmexms# "," #hmxxx#xxxms# ",
+		"#xxshmmmmmsmxx#"," ##xsssssss#x# ","  #x##xxx##  # ",
+		" #x#  #x#      "," #     #       "],
 	"bomb": [
 		"          #y#   ","         #xx#   ","      ###x##    ","    ##hhxhm##   ",
 		"   #hhmmmmmmm#  ","  #hmmmmmxmmmm# ","  #mm#mmmm#mmm# "," #mmm#mmmm#mmmm#",
@@ -480,13 +512,16 @@ func paint_tile_base(x:int,y:int,biome:String,kind:String,v:int):
 	var key := "%s:%s:%d"%[biome,kind,v]
 	if not _tile_cache.has(key):
 		_tile_cache[key]=ImageTexture.create_from_image(Terrain.base(biome,kind,v))
-	draw_texture(_tile_cache[key],Vector2(x,y))
+	if kind in ["wall","interior"]:
+		draw_texture(_tile_cache[key],Vector2(x,y-8))
+	else:
+		draw_texture_rect(_tile_cache[key],Rect2(Vector2(x,y),CELL),false)
 
 func tile(x:int, y:int, p:Vector2i, walk:Dictionary, water:Dictionary, biome: String="洞窟", field:bool=false):
 	var v := Terrain.variant(p)
 	var mask := Terrain.border(p,walk)
 	var floor_here := walk.has(p)
-	var kind := "floor" if floor_here else ("wall" if mask else "interior")
+	var kind := "floor" if floor_here else ("wall" if mask&Terrain.S or water.has(p+Vector2i.DOWN) else "interior")
 	if field and not floor_here: kind = "sea"
 	elif water.has(p): kind = "water"
 	paint_tile_base(x,y,biome,kind,v)
@@ -495,22 +530,81 @@ func tile(x:int, y:int, p:Vector2i, walk:Dictionary, water:Dictionary, biome: St
 			var wave := floori(tick*.9+v)%4
 			box(x+6+wave,y+17,3,1,"94c7c4")
 		return
-	if not floor_here: return
+	if not floor_here:
+		var ridge: Color = Terrain.palette(biome)[6]
+		if mask&Terrain.W: box(x,y-8,2,32,ridge)
+		if mask&Terrain.E: box(x+30,y-8,2,32,ridge.darkened(.18))
+		if mask&Terrain.N: box(x,y-8,32,2,ridge.lightened(.18))
+		return
 	var c := Terrain.palette(biome)
 	if field:
 		# Sand, cliff and foam outline the 10×10 island without suggesting collectible loot.
-		if not mask&Terrain.N: box(x,y,24,3,"d4ba8b"); box(x,y,24,1,"c2ded0")
-		if not mask&Terrain.E: box(x+21,y,3,24,"d2b386"); box(x+23,y,1,24,"bcdbce")
-		if not mask&Terrain.W: box(x,y,3,24,"d2b386"); box(x,y,1,24,"bcdbce")
-		if not mask&Terrain.S: box(x,y+18,24,3,"b59d72"); box(x,y+21,24,2,"c8af81"); box(x,y+23,24,1,"c2ded0")
+		if not mask&Terrain.N: box(x,y,32,4,"d4ba8b"); box(x,y,32,1,"c2ded0")
+		for side in [-1,1]:
+			if mask & (Terrain.E if side>0 else Terrain.W): continue
+			var edge := x+32 if side>0 else x
+			for j in 6:
+				var width := 3+posmod(v+j*j,4)
+				var offset := edge-width if side>0 else edge
+				box(offset,y+j*4,width,4,"d9bc87")
+				box(offset if side<0 else edge-1,y+j*4,1,4,"ecdbac")
+				box(offset+width-1 if side<0 else offset,y+j*4,1,4,"b4b576")
+				if j%3==0: box(offset+1,y+j*4+2,2,1,"bd946e")
+		if not mask&Terrain.S: box(x,y+18,32,3,"b59d72"); box(x,y+21,32,2,"c8af81"); box(x,y+23,32,1,"c2ded0")
 		return
-	if not mask&Terrain.N: box(x,y,24,2,c[2])
-	if not mask&Terrain.W: box(x,y,2,24,c[2])
+	if not mask&Terrain.N:
+		box(x,y,32,5,"241a3926")
+		box(x,y,32,2,"241a3933")
+	if not mask&Terrain.W: box(x,y,4,24,"241a392e")
+	if not mask&Terrain.E: box(x+30,y,2,24,c[2])
+	if not mask&Terrain.S: box(x,y+14,32,2,c[2])
+
+func paving_stone(x:int,y:int,w:int,h:int,shade:String):
+	box(x-w/2,y-h/2+1,w,h,"9b965e")
+	box(x-w/2,y-h/2,w,h-1,shade)
+	box(x-w/2+1,y-h/2-1,w-2,h,shade)
+	box(x-w/2+1,y-h/2-1,w-3,1,"e3d29b")
+	box(x+w/2-2,y+h/2-2,2,1,"bfaa78")
+
+func coast_bush(x:int,y:int,sakura:bool):
+	# 彩りは島の外周に寄せ、通れるマスの中央を空ける。
+	var colors := ["924558","c55e6c","e88c87","ffc8ac"] if sakura else ["43583c","597746","73964d","b3cb6c"]
+	box(x-11,y+2,24,5,"2d423751")
+	for j in 4:
+		var u: int = x+[-5,5,-1,3][j]
+		var v: int = y+[0,0,-5,1][j]
+		disc(u,v,5,colors[0])
+		disc(u,v-1,4,colors[1])
+		disc(u-1,v-2,3,colors[2])
+		box(u-3,v-4,3,1,colors[3])
+		box(u-4,v-3,1,2,colors[3])
+		box(u+1,v-2,2,1,colors[3])
 
 func field_detail(p:Vector2i,a:Vector2i):
 	# These low shoreline decorations are background marks, never collectible objects.
 	var x := a.x
 	var y := a.y
+	if p.x==2 and p.y in [3,4,5,6]:
+		for i in 3:
+			var sway := posmod(p.y*5+i*7,5)-2
+			paving_stone(x+12+sway,y+i*8+4,8,5,"d9c28d")
+			paving_stone(x+21+sway,y+i*8+5,6,4,"cfbc86")
+	elif p.x+p.y==9 and p.x in range(3,7):
+		for i in 4:
+			paving_stone(x+4+8*i,y+21-6*i,9,5,"d5bc83")
+			paving_stone(x+9+8*i,y+25-6*i,6,4,"d9c68d")
+	elif p in [Vector2i(0,0),Vector2i(0,5),Vector2i(0,8),Vector2i(9,3),Vector2i(9,8),Vector2i(9,1)]:
+		coast_bush(x+(3 if p.x==0 else 29),y+9,p.y in [1,5,8])
+	elif p in [Vector2i(1,0),Vector2i(3,0),Vector2i(5,0),Vector2i(7,0),Vector2i(2,9),Vector2i(6,9),Vector2i(8,9)]:
+		coast_bush(x+15,y+(1 if p.y==0 else 21),p.x in [3,6,7])
+	elif p.x in [-1,10] and p.y>=0 and p.y<10:
+		var wave := roundi(sin(tick*1.7+p.y)*2)
+		for i in 4:
+			var u := 4+wave+posmod(i+2*p.y,4)
+			var shore := x+32-u if p.x==-1 else x+u
+			box(shore-2,y+6*i,5,6,"63ada9")
+			box(shore-1,y+6*i,2,5,"aad8bf")
+			box(shore-1,y+6*i+2,2,2,"e3f0d6")
 	if p in [Vector2i(0,2), Vector2i(1,8), Vector2i(8,1), Vector2i(9,6)]:
 		for i in 3:
 			var dx: int = [4,13,8][i]
@@ -533,6 +627,44 @@ func exit_marker(a: Vector2i, field:bool):
 		box(a.x+2,a.y+2,20,20,NIGHT)
 		for j in 4:
 			box(a.x+4+j,a.y+4+j*4,16-j*2,2,["ffe9ac","edb775","b07a60","775062"][j])
+
+func castle_marker(a: Vector2i):
+	# 石垣、漆喰、二重の瓦屋根と金の鯱。
+	var x := a.x+12
+	var y := a.y+19
+	box(x-13,y-1,26,4,"475348")
+	box(x-12,y-3,24,5,"7f8581")
+	for i in range(-11,11,5): box(x+i,y,4,1,"c7c2a0")
+	for stage in 2:
+		var h := y-9-stage*7
+		var w := 10-stage*4
+		box(x-w-1,h-1,w*2+2,8,NIGHT)
+		box(x-w,h,w*2,6,"e7cc9c")
+		box(x-w,h+1,w*2,2,"fff5ca")
+		for side in [-1,1]:
+			box(x+side*(w-2)-1,h+1,2,3,"714247")
+			box(x+side*(w+2)-1,h-3,2,3,GOLD)
+		for j in 4:
+			var width := w+1-j*2
+			box(x-width,h-j-1,width*2,2,NIGHT)
+			box(x-width,h-j-2,width*2,1,["518583","376569","4c8e91","99c5ac"][j])
+		box(x-2,h-6,4,1,GOLD)
+	box(x-4,y-7,8,8,"af4141")
+	box(x-2,y-6,4,7,NIGHT)
+	box(x-5,y+1,10,1,"eee0b6")
+	box(x-6,y+2,12,1,"bcab8a")
+	box(x-7,y+3,14,1,"efcd96")
+
+func wait_clock(hero: Vector2i):
+	var p := hero+Vector2i(0,-20)
+	disc(p.x,p.y,7,NIGHT)
+	disc(p.x,p.y,6,"ffffff")
+	disc(p.x,p.y,5,"43354a")
+	var hand := Vector2.from_angle(tick*TAU*2.6-PI*.5)
+	for i in 6:
+		box(p.x+i*hand.x,p.y+i*hand.y,1,1,"ffffff")
+	box(p.x,p.y-3,1,4,"ffffff")
+	disc(p.x,p.y,1,"ffffff")
 
 func trap_plate(a:Vector2i, uses:int):
 	# Arming unfolds a recognizable low plate, unlike the tied portable trap sprite.
@@ -571,26 +703,28 @@ func world():
 	var hero_view: Vector2 = app.view_pos()
 	var field: bool = s.get("area","dungeon")=="field"
 	var view := camera_center()
-	var offset: Vector2i = Vector2i((Vector2(228,123) - view*24).round())
+	var offset := Vector2i((Vector2(224,123) - view*Vector2(CELL)).round())
 	var center := Vector2i(view.round())
 	var biome: String = s.get("biome","洞窟")
 	for y in range(center.y-7,center.y+8):
-		for x in range(center.x-11,center.x+12):
+		for x in range(center.x-9,center.x+10):
 			var p := Vector2i(x,y)
-			var a := offset + p*24
+			var a := offset + p*CELL
 			if _seen(p):
 				tile(a.x,a.y,p,s.walk,s.water,biome,field)
-				if field: field_detail(p,a)
-				if field and p.x+p.y==s.stairs.x+s.stairs.y and p.x<s.stairs.x and p.x>=s.stairs.x-4:
-					box(a.x+4,a.y+16,5,2,"bfbd80"); box(a.x+7,a.y+15,3,1,"c6c58a")
-					box(a.x+14,a.y+6,4,2,"bfbd80")
-			else: box(a.x,a.y,24,24,"241e30")
-	if _seen(s.stairs): exit_marker(offset+s.stairs*24,field)
+			else: box(a.x,a.y,CELL.x,CELL.y,"241e30")
+	if field:
+		for y in range(-1,11):
+			for x in range(-1,11):
+				var p := Vector2i(x,y)
+				field_detail(p,offset+p*CELL)
+	if _seen(s.stairs): exit_marker(offset+s.stairs*CELL+SPRITE,field)
+	if field: castle_marker(offset+Expedition.CASTLE_GATE*CELL+SPRITE)
 	for p: Vector2i in s.get("traps",{}):
-		if _seen(p): trap_plate(offset+p*24,s.traps[p].get("uses",0))
+		if _seen(p): trap_plate(offset+p*CELL+SPRITE,s.traps[p].get("uses",0))
 	for p: Vector2i in s.items:
 		if not _seen(p): continue
-		var a: Vector2i = offset + p*24
+		var a: Vector2i = offset + p*CELL + SPRITE
 		box(a.x+5,a.y+18,14,3,"382d4748")
 		var bob := roundi(sin(tick*3))
 		item_sprite(s.items[p],a.x,a.y+bob)
@@ -598,21 +732,35 @@ func world():
 		box(a.x+2,a.y+5,3,1,"fff2ae")
 	for e in s.enemies:
 		if not _seen(e.pos): continue
-		var a: Vector2i = offset + Vector2i((app.enemy_view(e)*24).round())
+		var a := offset + Vector2i((app.enemy_view(e)*Vector2(CELL)).round()) + SPRITE
+		if app.display_game.buried(e):
+			box(a.x+4,a.y+15,16,3,"33233880")
+			for i in 3:
+				var bump := roundi(sin(tick*6+i*2)*2)
+				box(a.x+5+i*5,a.y+13+bump,5,4,Monsters.MONSTERS[e.kind].burrow)
+				box(a.x+5+i*5,a.y+13+bump,4,1,"edbe85")
+			continue
 		var m: Dictionary = Monsters.MONSTERS.get(e.kind, {})
 		var floating: bool = m.get("float", false)
 		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"30283c60")
+		var lunge: Vector2 = app.strike_motion(e)
+		a += Vector2i(lunge.round())
+		if lunge.length() > 4:
+			var hit := a+Vector2i(12,12)+Vector2i((lunge*1.8).round())
+			box(hit.x-3,hit.y,7,1,"ff8b63")
+			box(hit.x,hit.y-3,1,7,"ffe5b2")
+			box(hit.x-1,hit.y-1,3,3,"fff7dc")
 		monster(e.kind, a.x, a.y+1+roundi(sin(tick*4+e.id)) - (3 if floating else 0))
 		condition_marks(a,e.get("conditions",{}),s.turns)
 	for group in ["npcs","allies"]:
 		var tint := {"w":"ffb186","s":"ed8367","d":"c55b50"} if group=="npcs" else {"w":"ddcfff","s":"b99ce9","d":"8368bb"}
 		for actor in s.get(group,[]):
 			if actor.hp <= 0 or not _seen(actor.pos): continue
-			var a: Vector2i = offset + actor.pos*24
+			var a: Vector2i = offset + actor.pos*CELL + SPRITE
 			box(a.x+4,a.y+17,16,4,"30283c60")
 			stamp(WHITE,a.x+3,a.y+3+roundi(sin(tick*3)),1,tint)
 			condition_marks(a,actor.get("conditions",{}),s.turns)
-	var hero := offset + Vector2i((hero_view*24).round()) + Vector2i(12,12)
+	var hero := offset + Vector2i((hero_view*Vector2(CELL)).round()) + CENTER
 	box(hero.x-9,hero.y+5,18,5,"30283c69")
 	var push: Vector2i = s.face*roundi(app.swing*4)
 	var hop := -roundi(absf(sin(app.walk_t*PI))*3) if app.walking() else roundi(sin(tick*3))
@@ -623,6 +771,13 @@ func world():
 	var tip: Vector2i = hero+s.face*11
 	disc(tip.x,tip.y+hop,3,NIGHT)
 	disc(tip.x,tip.y+hop,2,GOLD)
+	if app.diagonal:
+		for d in [Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1),Vector2i(1,1)]:
+			var corner: Vector2i = hero + d*Vector2i(15,12)
+			for i in 5:
+				box(corner.x-d.x*i,corner.y,1,1,"fff1b0")
+				box(corner.x,corner.y-d.y*i,1,1,"fff1b0")
+	if app.wait_spin > 0: wait_clock(hero)
 	if app.swing>0:
 		var center2: Vector2i = hero+s.face*20
 		for i in 8:
@@ -630,12 +785,12 @@ func world():
 			box(pt.x,pt.y,3,3,"fff4ae")
 	if app.fx_t > 0:
 		for f in app.fx:
-			var a2: Vector2 = Vector2(offset + f.from*24 + Vector2i(12,12))
-			var b2: Vector2 = Vector2(offset + f.to*24 + Vector2i(12,12))
+			var a2: Vector2 = Vector2(offset + f.from*CELL + CENTER)
+			var b2: Vector2 = Vector2(offset + f.to*CELL + CENTER)
 			var head: float = clampf((1 - app.fx_t/.35) * 1.4, 0, 1)
 			for k in 6:
 				var q: Vector2 = a2.lerp(b2, clampf(head - k*.06, 0, 1))
-				if not _seen(Vector2i(((q-Vector2(offset))/24.0).floor())): continue
+				if not _seen(Vector2i(((q-Vector2(offset))/Vector2(CELL)).floor())): continue
 				var category := Items.type_of({"kind":f.kind})
 				var colors := ["c9f4ed","99ccdf","82a3c0"] if category=="crystal" else ["fff0c0","f2d48a","e0b468"]
 				disc(q.x, q.y, 3-k/2, colors[k%3])

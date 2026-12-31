@@ -271,7 +271,7 @@ func screens():
 		s.bag = [Items.make(kind)]
 		app.item_index = 0
 		app.show_mode("item")
-		eq(labels(app.actions()),["のぞく","入れる","投げる","置く","名づけ"],kind+" command order")
+		eq(labels(app.actions()),["のぞく","入れる","投げる","置く","名づけ","こじ開ける"],kind+" command order")
 	s.bag = [stock("バンドル",[Items.make("小さなまんじゅう"),Items.make("氷の結晶",2)]),Items.make("木の刃")]
 	s.hp = 4
 	app.item_index = 0
