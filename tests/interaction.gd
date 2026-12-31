@@ -80,7 +80,7 @@ func peek(i: int):
 	tap(KEY_I)
 	tap(KEY_J)
 	tap(KEY_J)
-	check(app.choices()==["のぞく","入れる","投げる","置く","名づけ","戻る"],"five bundle commands in order")
+	check(app.choices()==["のぞく","入れる","投げる","置く","名づけ","こじ開ける","戻る"],"six bundle commands in order")
 	tap(KEY_J)
 	check(app.mode=="bundle_contents","peek opens the contents")
 	for j in i: tap(KEY_S)
@@ -124,7 +124,7 @@ func bundles():
 	check(s.turns==0 and app.mode=="bundle_item" and app.error.contains("いっぱい") and bag.used==6,"full bag retrieval is safe")
 	tap(KEY_S)
 	tap(KEY_J)
-	check(app.mode=="play" and bag.used==5 and s.hp==15 and s.turns==1 and s.bag.size()==20,"eat directly at capacity costs one turn")
+	check(app.mode=="play" and bag.used==5 and s.hp==15 and s.turns==1 and s.bag.size()==24,"eat directly at capacity costs one turn")
 	check(app.hp_numbers.size()==1 and app.hp_numbers[0].delta==9,"food displays actual gain, capped by max HP")
 	peek(2)
 	select("設置する（置く）")
@@ -154,7 +154,7 @@ func bundles():
 	check(bag.used==2 and g.shot_source()==Vector2i(0,1),"last crystal frees one slot, readied ammo follows index shift")
 	peek(1)
 	select("取り出す")
-	check(s.bag.size()==20 and s.bag[1].count==10 and bag.used==1 and g.shot_source()==Vector2i(1,-1),"merge into full bag and transfer L")
+	check(s.bag.size()==24 and s.bag[1].count==10 and bag.used==1 and g.shot_source()==Vector2i(1,-1),"merge into full bag and transfer L")
 	s.traps.clear()
 	peek(0)
 	select("置く")
@@ -175,10 +175,11 @@ func peek_empty():
 	check(app.mode=="play","return from empty bundle")
 
 func marker(image: Image, p: Vector2i) -> String:
-	return image.get_pixel(1209+p.x*5,116+p.y*5).to_html(false)
+	return image.get_pixelv(Vector2i(app.map_center(p))).to_html(false)
 
 func map_and_save():
 	scene_setup()
+	app.options.opacity = 100
 	var s := g.s
 	var door := Vector2i(16,12)
 	var hall := Vector2i(17,12)
@@ -200,13 +201,13 @@ func map_and_save():
 	if visual:
 		var image := await screen()
 		check(marker(image,hall)=="bade72","corridor neighbor visible")
-		check(marker(image,s.npcs[0].pos)=="956a6c" and marker(image,s.allies[0].pos)=="956a6c","previous room occupants hidden")
+		check(marker(image,s.npcs[0].pos)=="385373" and marker(image,s.allies[0].pos)=="385373","previous room occupants hidden")
 		check(marker(image,s.stairs)=="ffcf77" and marker(image,near_item)=="72dce6" and marker(image,far_item)=="72dce6","remembered items and stairs persist")
 		check(marker(image,s.pos)=="72dce6","feet marker does not obscure item")
 		enemy.pos = door
 		s.items.erase(near_item)
 		image = await screen()
-		check(marker(image,door)=="956a6c" and marker(image,near_item)=="956a6c","no stale enemy or picked-up item marker")
+		check(marker(image,door)=="385373" and marker(image,near_item)=="385373","no stale enemy or picked-up item marker")
 		s.npcs[0].pos = Vector2i(17,12)
 		s.allies[0].pos = Vector2i(19,12)
 		image = await screen()
@@ -258,8 +259,8 @@ func feedback():
 		app._process(.18)
 		var image := await screen("combat-feedback")
 		check(has_ink(image,Rect2i(683,326,67,75),Color("ff605c")),"red loss above player")
-		check(has_ink(image,Rect2i(760,294,67,101),Color("ff605c")) and has_ink(image,Rect2i(760,294,67,101),Color("65f692")),"both red and green above enemy")
-		check(has_ink(image,Rect2i(470,393,67,75),Color("ff605c")) and has_ink(image,Rect2i(825,177,70,80),Color("65f692")),"correct colors at NPC and ally positions")
+		check(has_ink(image,Rect2i(782,294,67,101),Color("ff605c")) and has_ink(image,Rect2i(782,294,67,101),Color("65f692")),"both red and green above enemy")
+		check(has_ink(image,Rect2i(398,393,67,75),Color("ff605c")) and has_ink(image,Rect2i(877,177,70,80),Color("65f692")),"correct colors at NPC and ally positions")
 	app._process(1.1)
 	check(app.hp_numbers.is_empty(),"numbers expire")
 	g.set_effect("protection",2)
@@ -291,6 +292,7 @@ func feedback():
 func run():
 	visual = "visual" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless"
 	app = Main.instantiate()
+	app.options.path = ""
 	g = app.game
 	g.save_path = path
 	root.add_child(app)
@@ -298,6 +300,7 @@ func run():
 	app.set_process(false)
 	await bundles()
 	await map_and_save()
+	app.options.opacity = 25
 	await feedback()
 	for suffix in ["",".bak",".tmp"]:
 		if FileAccess.file_exists(path+suffix): DirAccess.remove_absolute(path+suffix)

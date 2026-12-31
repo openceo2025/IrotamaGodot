@@ -2,7 +2,7 @@ extends RefCounted
 ## 冒険の間だけの「見た目」「メモ」「識別」を、道具の種類・強化値から分離する。
 const Items = preload("res://items.gd")
 const STAPLES := ["円", "小さなまんじゅう", "まんじゅう", "大きなまんじゅう"]
-const SUFFIX := {"food":"まんじゅう", "shot":"きなこ", "crystal":"結晶", "bundle":"バンドル", "trap":"わな"}
+const SUFFIX := {"food":"まんじゅう", "shot":"きなこ", "crystal":"結晶", "bundle":"バンドル", "trap":"わな", "leaf":"葉っぱ"}
 const WORDS := ["琥珀", "こがね", "夕凪", "あかね", "若草", "雨音", "白波", "薄氷", "木漏れ日", "朝露", "冬空", "さざ波", "山吹", "夕霧", "銀砂", "紫紺", "星影", "瑠璃", "千草", "月影", "東雲", "虹色", "風花", "青磁"]
 const UNKNOWN := "ffe079"
 const NAMED := "92ead2"

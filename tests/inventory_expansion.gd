@@ -69,13 +69,15 @@ func seed_data(g):
 		Items.make("きなこ",6),Items.make("鉄の盾",1), Items.make("魔法の結晶",10),Items.make("小さなまんじゅう"),
 		Items.make("あんこわな"),Items.make("大きなきなこ",1),Items.make("木の盾",0),Items.make("あんこの盾",0),
 		Items.make("色玉"),Items.make("まんじゅう"),Items.make("ずんだわな"),Items.make("きなこわな"),
-		Items.make("ワープまんじゅう"),Items.make("炎の結晶",8)]
+		Items.make("ワープまんじゅう"),Items.make("炎の結晶",8),Items.make("黄金の葉っぱ"),
+		Items.make("ほろらるの葉っぱ"),Items.make("呪いの葉っぱ"),Items.make("ローンの葉っぱ")]
 	g.s.gear = {"剣":5,"盾":7}
 	g.s.bag[3].known = false
 	g.s.ammo_equipped = "きなこ"
 
 func run():
 	app = Main.instantiate()
+	app.options.path = ""
 	app.game.save_path = path
 	root.add_child(app)
 	await process_frame
@@ -85,21 +87,27 @@ func run():
 		# フィールドから実際の洞窟まで北東へ5歩（移動アニメの終了を待つ）。
 		for n in 5:
 			key(KEY_E)
-			await create_timer(.21).timeout
+			await create_timer(app.WALK_TIME+.08).timeout
 		if app.mode != "play": key(KEY_J)
 	ok(app.mode == "play" and g.s.get("area","dungeon") == "dungeon","main scene enters actual dungeon")
 	seed_data(g)
 	open_bag()
-	ok(app.visible_rows(app.choices().size()).size() == 20, "full bag entirely visible without a scroll")
+	ok(app.visible_rows(app.choices().size()).size() == 24, "full bag entirely visible without a scroll")
 	var view := Rect2(0,0,1440,810)
 	var rects := []
-	for i in 20:
-		var r: Rect2 = app.button_rect(i,20)
+	for i in 24:
+		var r: Rect2 = app.button_rect(i,24)
 		ok(view.encloses(r),"slot inside viewport "+str(i))
 		for previous in rects: ok(not previous.intersects(r),"slots never overlap")
 		rects.append(r)
 	key(KEY_D)
-	ok(app.cursor == 10, "move between bag columns")
+	ok(app.cursor == 12, "move between bag columns")
+	key(KEY_W); key(KEY_D)
+	ok(app.cursor == 11, "top right to bottom right to bottom left")
+	key(KEY_S); key(KEY_A)
+	ok(app.cursor == 12, "bottom left to top left to top right")
+	key(KEY_A); key(KEY_W); key(KEY_W)
+	ok(app.cursor == 10, "navigates back to the same trap")
 	key(KEY_U)
 	ok(app.sound.last_cue == "sort","actual U input emits the ピロリ cue")
 	ok(app.cursor == 17 and g.s.bag[app.cursor].kind == "あんこわな","stable selection follows same item after sort")
@@ -107,7 +115,7 @@ func run():
 	ok(g.s.gear["剣"] == 0 and g.s.gear["盾"] == 1 and g.selected_shot() == 2,"indices remapped")
 	for i in range(1,g.s.bag.size()): ok(g.bag_rank(i) >= g.bag_rank(i-1),"sort order")
 	await capture("inventory-full")
-	click(app.button_rect(app.cursor,20).get_center())
+	click(app.button_rect(app.cursor,24).get_center())
 	ok(app.mode == "item" and app.item_index == 17,"mouse reaches second inventory column")
 	key(KEY_K)
 	key(KEY_K); key(KEY_K)
@@ -131,9 +139,9 @@ func run():
 	g.s.bag = [Items.make("まんじゅう"),Items.make("バンドル"),Items.make("氷の結晶",2),Items.make("鉄の盾",2),Items.make("木の刃",1),Items.make("ずんだわな"),Items.make("合成のバンドル")]
 	g.s.gear = {"剣":4,"盾":-1}; g.s.ammo_equipped = ""
 	open_item(1); choose_action("put")
-	key(KEY_L); key(KEY_S); key(KEY_L); key(KEY_S); key(KEY_L); key(KEY_S); key(KEY_L)
-	ok(app.bundle_marks == [0,2,3] and app.error != "","L cannot select beyond capacity")
-	key(KEY_L); key(KEY_W); key(KEY_L); key(KEY_S); key(KEY_L)
+	key(KEY_O); key(KEY_S); key(KEY_O); key(KEY_S); key(KEY_O); key(KEY_S); key(KEY_O)
+	ok(app.bundle_marks == [0,2,3] and app.error != "","O cannot select beyond capacity")
+	key(KEY_O); key(KEY_W); key(KEY_O); key(KEY_S); key(KEY_O)
 	ok(app.bundle_marks == [0,2,5],"deselect and change third item")
 	await capture("inventory-batch")
 	var t: int = g.s.turns
@@ -219,4 +227,5 @@ func run():
 	await create_timer(.45).timeout
 	app.queue_free()
 	await process_frame
+	if DisplayServer.get_name()!="headless": await create_timer(.18).timeout
 	quit(1 if failures else 0)

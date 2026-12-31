@@ -69,11 +69,11 @@ func catalog():
 		["カエスト",110,36,24,700],["セン",10,60,60,1000],["餅魚",26,40,9,600],["スリープキャット",100,20,40,300]]:
 		var m: Dictionary = Monsters.MONSTERS[row[0]]
 		eq([m.hp,m.atk,m.def,m.xp],row.slice(1),row[0]+" stats")
-	eq(Monsters.MONSTERS.size(),56,"complete stat blocks from the updated table")
-	eq(Monsters.PENDING.size(),32,"unfinished rows preserved")
-	eq(Monsters.PENDING["上級まんじゅう兵の亡骸"].moves,12,"literal upper-soldier speed")
-	eq(Monsters.PENDING["上級まんじゅう兵の亡骸"].attacks,1,"literal upper-soldier attack limit")
-	eq(Monsters.PENDING["赤ローン"].attacks,2,"incomplete red dragon attack limit")
+	eq(Monsters.MONSTERS.size(),86,"complete stat blocks from the updated table")
+	eq(Monsters.PENDING.size(),18,"unfinished rows preserved")
+	eq(Monsters.MONSTERS["上級まんじゅう兵の亡骸"].moves,12,"literal upper-soldier speed")
+	eq(Monsters.MONSTERS["上級まんじゅう兵の亡骸"].attacks,1,"literal upper-soldier attack limit")
+	eq(Monsters.MONSTERS["赤ローン"].attacks,2,"red dragon attack limit")
 	var discovered := {}
 	var g := Run.new()
 	var seen := {}
@@ -119,6 +119,7 @@ func weapon_and_food():
 	g.attack()
 	expect(e.hp<=0 and not e in s.enemies,"hammer one-hit")
 	gear(g,"ロングスピア")
+	s.hp = s.max_hp
 	e = one(g,"見習いまんじゅう兵の亡骸")
 	var behind: Dictionary = g.spawn("きなこもち大",s.pos+Vector2i(2,0))
 	g.attack()
@@ -540,7 +541,7 @@ func entrypoint():
 	tap(KEY_L)
 	eq(s.bag[1].count,1,"quick-shoot via L")
 	open_item(2)
-	eq(app.actions().map(func(a): return a[0]),["のぞく","入れる","投げる","置く","名づけ"],"bundle command order")
+	eq(app.actions().map(func(a): return a[0]),["のぞく","入れる","投げる","置く","名づけ","こじ開ける"],"bundle command order")
 	tap(KEY_S)
 	tap(KEY_J)
 	eq(app.mode,"bundle_put","put opens filter")
