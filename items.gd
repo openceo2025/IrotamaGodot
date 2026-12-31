@@ -47,10 +47,10 @@ const CATALOG := {
 	"ずんだわな": {"type":"trap", "trap":"zunda", "uses":3, "min":1, "weight":16, "description":"置いて設置。踏んだ敵を食料のずんだもちに変える（3回）。"},
 	"きなこわな": {"type":"trap", "trap":"kinako", "uses":5, "min":6, "weight":12, "description":"置いて設置。踏んだ敵に固定50ダメージ（5回）。"},
 	"あんこわな": {"type":"trap", "trap":"anko", "uses":3, "min":15, "weight":12, "description":"置いて設置。踏んだ敵を永久鈍足にする。ボスは15ターン（3回）。"},
-	"バンドル": {"type":"bundle", "capacity":3, "retrieve":true, "min":1, "weight":13, "description":"道具を3つ出し入れできる。他のバンドルは入らない。"},
-	"大きなバンドル": {"type":"bundle", "capacity":6, "retrieve":true, "min":1, "weight":8, "description":"道具を6つ出し入れできる。他のバンドルは入らない。"},
+	"バンドル": {"type":"bundle", "capacity":3, "min":1, "weight":13, "description":"道具を3つ出し入れできる。他のバンドルは入らない。"},
+	"大きなバンドル": {"type":"bundle", "capacity":6, "min":1, "weight":8, "description":"道具を6つ出し入れできる。他のバンドルは入らない。"},
 	"魔法のバンドル": {"type":"bundle", "capacity":4, "magic":true, "min":1, "weight":5, "description":"入れた道具が、レア度に関係なく別の道具に変化。"},
-	"識別のバンドル": {"type":"bundle", "capacity":3, "identify":true, "min":1, "weight":7, "description":"入れた道具を識別する。取り出すにはこじ開ける。"},
+	"識別のバンドル": {"type":"bundle", "capacity":3, "identify":true, "min":1, "weight":7, "description":"入れた道具を識別する。のぞくと中身を使ったり取り出したりできる。"},
 	"合成のバンドル": {"type":"bundle", "capacity":5, "merge":true, "min":1, "weight":1.2, "rarity":"かなりレア", "description":"最初の同種装備に強化値を加える。計5回入れられる。"},
 }
 
@@ -124,6 +124,8 @@ static func valid(item: Variant, nested := false, ground := false) -> bool:
 	if item.kind == "円": return ground and item.get("amount") is int and item.amount > 0
 	var data := spec(item.kind)
 	if data.is_empty() or not item.get("known", true) is bool: return false
+	if item.has("quick") and (not nested or not data.type in ["shot","crystal"] or not item.quick is bool): return false
+	if item.has("merge_slots") and (not nested or not data.type in ["weapon","shield"] or not item.merge_slots is int or item.merge_slots < 2 or item.merge_slots > 5): return false
 	match data.type:
 		"weapon", "shield": return item.get("plus") is int
 		"shot", "crystal": return item.get("count") is int and item.count > 0
@@ -131,8 +133,12 @@ static func valid(item: Variant, nested := false, ground := false) -> bool:
 			if nested or not item.get("contents") is Array or not item.get("used") is int: return false
 			if item.used < item.contents.size() or item.used > data.capacity: return false
 			if not data.get("merge",false) and item.used != item.contents.size(): return false
+			var slots := 0
 			for content in item.contents:
 				if not valid(content, true): return false
+				if ground and content.get("quick",false): return false
+				slots += content.get("merge_slots",1)
+			if slots > item.used: return false
 			return true
 		"food", "trap": return true
 	return false
