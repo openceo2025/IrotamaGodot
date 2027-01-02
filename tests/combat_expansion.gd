@@ -44,13 +44,13 @@ const ROSTER = [["ずんだもち",5,2,1,2],
 	["イエローやまー",33,18,10,200],
 	["レッドやまー",60,22,16,400],
 	["火山",250,50,30,1000],
-	["餅小魚",21,14,5,50],
+	["餅小魚",11,5,0,50],
 	["餅魚",26,40,9,600],
 	["餅青魚",30,70,10,1000],
 	["餅ザメ",255,120,20,8000],
 	["カイルン",125,40,20,500],
-	["オウルン",130,50,30,600],
-	["オイルン",200,70,40,2500],
+	["オイルン",130,50,30,600],
+	["オウルン",200,70,40,2500],
 	["ハマルン",300,300,50,15000],
 	["マネキネコ",25,9,12,60],
 	["スーパーマネキネコ",50,26,15,200],
@@ -62,6 +62,8 @@ const ROSTER = [["ずんだもち",5,2,1,2],
 	["ずんだねこる",150,30,30,1500],
 	["爆弾まんじゅう",20,10,10,50],
 	["TNTまんじゅう",75,17,15,500],
+	["ダイナマイトまんじゅう",180,45,38,7000],
+	["地雷まんじゅう",400,80,50,30000],
 	["フンスト",45,20,10,100],
 	["エンスト",70,28,19,300],
 	["カエスト",110,36,24,700],
@@ -109,6 +111,7 @@ func arena():
 	s.pos = Vector2i(3,7)
 	s.face = Vector2i.RIGHT
 	s.stairs = Vector2i(35,17)
+	s.hazards.clear()
 	s.walk = {}
 	s.water = {}
 	s.rooms = {}
@@ -120,7 +123,6 @@ func arena():
 	s.max_hp = 200
 	s.hp = 200
 	s.def = 100
-	s.regen = -10000000
 	g.rng.seed = 5555
 	g.spread = false
 	for x in range(1,Run.SIZE.x-1):
@@ -144,8 +146,8 @@ func hit(g, kind: String):
 	return g.fire(Items.spec(kind),kind)
 
 func check_catalog():
-	expect(Monsters.MONSTERS.size(),86,"completed rows")
-	expect(Monsters.PENDING.size(),18,"incomplete rows")
+	expect(Monsters.MONSTERS.size(),88,"completed rows")
+	expect(Monsters.PENDING.size(),16,"incomplete rows")
 	var found := {}
 	for f in range(1,100):
 		for name in Monsters.roster(f): found[name]=true

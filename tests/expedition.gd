@@ -101,6 +101,7 @@ func floor_population():
 func arena():
 	var g := Dungeon.new()
 	g.start(738)
+	g.s.hazards.clear()
 	g.s.walk.clear()
 	g.s.rooms.clear()
 	g.s.enemies.clear()
@@ -208,7 +209,7 @@ func turns():
 	s.hp=1
 	s.regen=0
 	for i in 10: g.wait_turn()
-	check(s.hp==4 and s.regen==70,"fractional natural recovery")
+	check(s.hp==11 and s.regen==0,"one HP per turn below 100")
 	for i in 90:
 		s.enemies.clear()
 		g.wait_turn()

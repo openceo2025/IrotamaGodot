@@ -7,354 +7,20 @@ const Expedition = preload("res://expedition.gd")
 ## 原画は32×32。地面の奥行きを3/4に縮め、壁の上側を8px高くする。
 const CELL := Vector2i(32,24)
 const CENTER := Vector2i(16,12)
-const SPRITE := Vector2i(4,0)
-static var _item_cache := {}
+const SPRITE := Vector2i(0,-6)
+const MonsterSprites = preload("res://monster_sprites.gd")
+const ObjectSprites = preload("res://object_sprites.gd")
+const ICONS := ObjectSprites.ICONS
+static var _images := {}
+static var _textures := {}
 var _tile_cache := {}
 var app
 var tick := 0.0
 const NIGHT = "291e36"
 const GOLD = "ffce73"
-const PAL = {
-	"#":"291e36","w":"fff9de","s":"e9d9cf","d":"b49ca9","r":"fa9584","b":"60374a",
-	"g":"b3df56","h":"def58c","m":"7fb744","l":"437445","f":"e0a355","o":"ffcf69",
-	"t":"6cb2ba","a":"b4e7e0","c":"ff6856","k":"995043","p":"fdb1bb","u":"cf5c7f"}
-const WHITE = [
-	"      ######      ",
-	"    ##wwwwww##    ",
-	"   #wwwwwwwwww#   ",
-	"  #wwwwwwwwwwww#  ",
-	" #wwwwwwwwwwwwww# ",
-	" #wwwwwwwwwwwwww# ",
-	"#wwwwwwwwwwwwwwww#",
-	"#wwww#wwwwww#wwww#",
-	"#wwww#wwwwww#wwww#",
-	"#wwrrwwwwwwwwrrww#",
-	"#swwwwwwbbwwwwwws#",
-	" #swwwwwwwwwwwws# ",
-	" #sswwwwwwwwwwss# ",
-	"  #dssssssssssd#  ",
-	"   ##dddddddd##   ",
-	"     ########     "]
-const GREEN = [
-	"          ###   ",
-	"     ## ##hg#   ",
-	"    #mg#ggm#    ",
-	"     #ml###     ",
-	"    #######     ",
-	"  ##hhggggg##   ",
-	" #ghggggggggg#  ",
-	" #ggggggggggg#  ",
-	"#ggg#ggggg#ggg# ",
-	"#gggg#ggg#gggg# ",
-	"#ggrrgggggrrgg# ",
-	"#mggggbbbggggm# ",
-	" #mmgggggggmm#  ",
-	" #llmmmmmmmll#  ",
-	"  ###########   "]
-const SWORD = [
-	"           ####","          #aww#","         #aww# ","        #aww#  ",
-	"   ##  #aww#   ","  #oo##aww#    ","   #fo#ww#     ","    #fo##      ",
-	"    #kfo#      ","   #ck#fo#     ","  #ck# #o#     "," #oo#   #      ","  ##           "]
-const SHIELD = [
-	"      ##      ","   ###oo###   ","###ooffffoo###","#ofttttttttfo#","#fttttaattttf#",
-	"#ftttaowatttf#","#fttaowwoattf#","#ftttaowatttf#"," #ftttaatttf# "," #fottttttof# ",
-	"  #fofttfof#  ","   #foooof#   ","    ##ff##    ","      ##      "]
 
-const COIN = [
-	"   ####   ","  #oooo#  "," #ooffoo# ","#oof##foo#","#ofoooofo#","#oooffooo#"," #fooook# ","  #kkkk#  ","   ####   "]
-const BUN = [
-	"    ######    ","  ##wwwwww##  "," #wwwwwwwwww# ","#wwwwwooowwww#",
-	"#wwwwfoofwwww#","#ssssssssssss#"," #ssssssssss# ","  ##########  "]
-const AMMO = [
-	"     ###    ","    #ooo#   ","   #ooooo#  ","   #offfo#  ",
-	" ####ff#### ","#fook##oofk#","#ffk#  #ffk#"," ###    ### "]
-const BUNDLE = [
-	"  ####    ","  #ff#    ","   ##     ","  #oo##   "," #oootf#  ","#oootttf# ",
-	"#ofttttf# ","#fffffff# "," ######## "]
-const CRYSTAL = [
-	"       #      ","      #a#     ","     #aww#    ","    #aatww#   ","   #aaattww#  ",
-	"   #attwwwt#  ","    #ttwwt#   ","     #ttt#    ","      #t#     ","       #      "]
-const TRAP = [
-	"    ######    ","  ##tttttt##  "," #taaaaatttt# ","#tthh##hhaatt#",
-	"#ttt#ff#ttttt#"," #tt#oo#tttt# ","  ##tttttt##  ","   #f####f#   "]
-const CAVE_MOUTH = [
-	"         #######        ","      ###hhhhhmm##      ","    ##hggmmgggllll#     ",
-	"   #ggmhgmmlllmmlld#    ","  #mmmllldddddlllssd#   ","  #mlddddsdddddssssd#   ",
-	" #dlddssss####ssbssdd#  "," #ddssss##bbbb##ssssd#  ","#ddsss##bbb##bbb#ssssd# ",
-	"#ddss#bbb######bb#sssd# ","#dsss#bb########b#ssssd#","#dss#bb##########b#ssdd#",
-	"#dss#b###########b#ssdd#","#dss#b#############sssd#",
-	"#dss###############ssd# ","#sss######bbbbbb###ssdd#",
-	"#dds###bbbssssssbb#ddsd#"," ####bbddssssssssddbb## "]
-const CAVE_PAL := {"#":"28273a","h":"b5c775","g":"849b61","m":"6b8960","l":"526e59",
-	"d":"746960","s":"978a72","b":"493e46"}
-const LEAF := [
-	"         ###","     ####hg#","   ##hhgggm#","  #hhgggwgm#",
-	" #hhgggwgml#"," #hgggwgmml#"," #gggwgmmll#"," #ggwgmmll# ",
-	" #gwgmmll#  ","  #glll##   "," #l####     ","##          "]
-const ICONS := {"leaf":LEAF,"weapon":SWORD,"shield":SHIELD,"food":BUN,"shot":AMMO,"crystal":CRYSTAL,
-	"trap":TRAP,"bundle":BUNDLE,"coin":COIN}
-## モンスターの形。文字の色はモンスターごとのパレットで決まる。
-const SHAPES = {
-	"aurora":[
-		"       #       ","      #y#      ","     #hyx#     ","  ###xyxm###   ",
-		" #hyyyyyymmm#  ","#hxxxxxxxxxms# ","#hmmmmmmmmmms# ",
-		"#mm#mmmmm#mms# ","#mm#mmmmm#mms# ","#myym###myyms# ",
-		" #xxxxxxxxxs#  ","  #ssssssss#   ","   ########    "],
-	"daruma":[
-		"      #x#      ","   ###xhx###   ","  #hhmmmmmms#  ",
-		" #hmmmmmmmmms# "," #mxxxxxxxxxm# ","#mx##xxxxx##xm#",
-		"#mxhx#xxx#xhxm#","#mxxeexxxeexxm#","#smxx#####xxms#",
-		"#smmxxxxxxxmms#"," #mmyymxmmyym# "," #smymxxxmymms#",
-		"  #ssmmxmmss#  ","   #########   "],
-	"waraji":[
-		"     ######     ","   ##hhhhmh##   ","  #hhm#mm#mmm#  ",
-		" #hmm#hhmm#mmm# "," #mm#mmmmmm#mms#","#hm#hhmmmmm#sms#",
-		"#mm#mmmmmms#mss#","#s#ssssssss#sss#"," ##xx####xx#### ",
-		" #x#xxmmxx#xs#  ","#ys###ss###ssy# "," ## #x##x# ##   ",
-		"     #  #       "],
-	"electric":[
-		"    #     #    "," #  #x#  #x#   "," #x##hx##xx# # ",
-		" #xxhhhhhxx##x#","  #hhmmmmhmxx# "," #hmmmmmmmmms# ",
-		"#xhm##mmm##msx#"," #hmxemmmexms# "," #hmxxx#xxxms# ",
-		"#xxshmmmmmsmxx#"," ##xsssssss#x# ","  #x##xxx##  # ",
-		" #x#  #x#      "," #     #       "],
-	"bomb": [
-		"          #y#   ","         #xx#   ","      ###x##    ","    ##hhxhm##   ",
-		"   #hhmmmmmmm#  ","  #hmmmmmxmmmm# ","  #mm#mmmm#mmm# "," #mmm#mmmm#mmmm#",
-		" #mrrmmmmmmrrmm#"," #mmmmm##mmmmmm#","  #smmmmmmmmms# ","   #sssssssss#  ",
-		"  ##xx#####xx## ","   ##       ##  "],
-	"drink": [
-		"     ######     ","    #xxyyxx#    ","     #hhhh#     ","     #hmmh#     ",
-		"    #hmmmmh#    ","   #hmmmmmmh#   ","  #hmmmmmmmmm#  ","  #m#mmmmmm#m#  ",
-		"  #m#mmmmmm#m#  ","  #mrrmxxmrrm#  ","  #mmmyyyymms#  ","  #smmmyymmss#  ",
-		"   #ssssssss#   ","    ########    "],
-	"mole": [
-		"   ##       ##  ","  #yy#     #y#  ","  #yx######xx#  ","   #hhhhhmmm#   ",
-		"  #hmmmmmmmmm#  "," #mm#mmmmm#mmm# "," #mm#mmmmm#mmm# ","#mmrrmyyyymrrmm#",
-		"#mmmmyyxxymmmmm#"," #smmm##mmmmmss#"," #xyy#mmmm#yyx# ","#yyx#ssssss#xyy#",
-		" ### ###### ### "],
-	"mochi": [
-		"     ######     ",
-		"   ##hhmmmm##   ",
-		"  #hhmmxmmmmm#  ",
-		" #hmmmmmmmxmmm# ",
-		" #mmxmmmmmmmmm# ",
-		"#mmmmmmmmmmmxmm#",
-		"#mmm#mmmmmm#mmm#",
-		"#mmm#mmmmmm#mmm#",
-		"#mmrrmmmmmmrrmm#",
-		"#smmmmm##mmmmms#",
-		" #ssmmmmmmmmss# ",
-		"  ##ssssssss##  ",
-		"    ########    "],
-	"sprout": [
-		"  ###     ###   ",
-		" #hhm#   #mhh#  ",
-		" #hmmm# #mmmh#  ",
-		"  #smmm#mmms#   ",
-		"   ##s#x#s##    ",
-		"      #x#       ",
-		"     #xxx#      ",
-		"    #xxxxx#     ",
-		"   #x#xxx#x#    ",
-		"   #xxxxxxx#    ",
-		"   #x#####x#    ",
-		"   #xx#r#xx#    ",
-		"    #xxxxx#     ",
-		"     #yyy#      ",
-		"    # # # #     "],
-	"rabbit": [
-		"   ##     ##    ",
-		"  #hm#   #hm#   ",
-		"  #hm#   #hm#   ",
-		"  #xm#   #xm#   ",
-		"  #xm#   #xm#   ",
-		"  #mm#####mm#   ",
-		" #hmmmmmmmmmm#  ",
-		"#hmmmmmmmmmmmm# ",
-		"#mm#mmmmmm#mmm# ",
-		"#mm#mmmmmm#mmm# ",
-		"#mrrmmm#mmmrrm# ",
-		"#smmmm#x#mmmms# ",
-		" #ssmmmmmmmss#  ",
-		"  #sss####sss#  ",
-		"   ###    ###   "],
-	"balloon": [
-		"  ##        ##  ",
-		" #hm#      #mh# ",
-		" #hmm######mmh# ",
-		" #hmmmmmmmmmmh# ",
-		"#hmmmmmmmmmmmmm#",
-		"#mmm#mmmmmm#mmm#",
-		"#mmm#mmmmmm#mmm#",
-		"#mrrmmmm#mmmrrm#",
-		"#mmmmmm#y#mmmmm#",
-		" #mmmmmmmmmmmm# ",
-		"  #smmmmmmmms#  ",
-		"   ##ssssss##   ",
-		"     ##ss##     ",
-		"       #x       ",
-		"      #x        ",
-		"       #x       "],
-	"pine": [
-		"     #  #  #    ",
-		"    #y##y##y#   ",
-		"     #yyyyy#    ",
-		"    #yy#y#yy#   ",
-		"    ##mmmmm##   ",
-		"   #hmxmmmxmm#  ",
-		"  #hmmmxmxmmmm# ",
-		"  #mm#mmxm#mmm# ",
-		"  #mm#mxmxm#mm# ",
-		"  #mrrmmmmmrrm# ",
-		"  #mxmmm#mmmxm# ",
-		"  #smmxmmmxmms# ",
-		"   #ssmmxmmss#  ",
-		"    ##sssss##   ",
-		"      #####     "],
-	"dragon": [
-		"  #y#     #y#   ",
-		"  #yy#   #yy#   ",
-		"   #hm###mm#    ",
-		"  #hmmmmmmmm#   ",
-		" #hmmmmmmmmmm#  ",
-		" #mm##mmmm##m#  ",
-		" #mm##mmmm##m#  ",
-		" #mmmmmmmmmmmm# ",
-		" #mxxxxxxxxxxm# ",
-		" #mx#xx#xx#xxm# ",
-		"  #mxxxxxxxxm#  ",
-		" #smmmmmmmmmms# ",
-		"#ssm#mmmmmm#mss#",
-		"#s##s##ss##s##s#",
-		" #  ##    ##  # "],
-	"drop": [
-		"       ##       ",
-		"      #hm#      ",
-		"     #hmmm#     ",
-		"    #hmmmmm#    ",
-		"   #hmmmmmmm#   ",
-		"  #hmmmmmmmmm#  ",
-		"  #hm#mmmmm#m#  ",
-		" #hmm#mmmmm#mm# ",
-		" #mmmmmmmmmmmm# ",
-		" #mrrmmmmmmrrm# ",
-		" #mmmmm#x#mmmm# ",
-		" #smmmmmmmmmms# ",
-		"  #ssmmmmmmss#  ",
-		"   ##ssssss##   ",
-		"     ######     "],
-	"soldier": [
-		"       ##       ",
-		"      #yy#      ",
-		"    ##xxxx##    ",
-		"   #xxxxxxxx#   ",
-		"  #xxhxxxxxxx#  ",
-		" ############## ",
-		" #mmmmmmmmmmmm# ",
-		"#mm###mmmm###mm#",
-		"#mm#e#mmmm#e#mm#",
-		"#mm###mmmm###mm#",
-		"#mmmmmm##mmmmmm#",
-		"#smm#m#mm#m#mms#",
-		" #ssmmmmmmmmss# ",
-		"  ##ssssssss##  ",
-		"    ########    "],
-	"mountain": [
-		"       ##       ",
-		"      #yy#      ",
-		"     #yyyy#     ",
-		"    #yhmmyy#    ",
-		"   #hmmmmmmm#   ",
-		"   #mm#mm#mm#   ",
-		"  #hmm#mm#mmm#  ",
-		"  #mmmmmmmmmm#  ",
-		" #mmrrm##mrrmm# ",
-		" #mmmm#xx#mmmm# ",
-		"#hmmmmm##mmmmms#",
-		"#mmmmmmmmmmmmms#",
-		"#smmmmmmmmmmmss#",
-		"#ssssssssssssss#",
-		"################"],
-	"shell": [
-		"      ####      ",
-		"    ##hhmm##    ",
-		"   #hmmxxxmm#   ",
-		"  #hmxxmmmxmm#  ",
-		"  #mxmmxxmxmm#  ",
-		" #mmxmxmmxmxmm# ",
-		" #mmxmmxxmmxmm# ",
-		" #mmmxmmmmxmms# ",
-		" #smmmxxxxmmss# ",
-		"#yy#ssmmmmss#yy#",
-		"#y#y#ssssss#y#y#",
-		" #yyyyyyyyyyyy# ",
-		"  ############  "],
-	"cat": [
-		" ##        ##   ",
-		" #m#      #m# ##",
-		" #mr######rm##m#",
-		" #mmmmmmmmmm#mm#",
-		"#mmmmmmmmmmmmmm#",
-		"#mm#mmmmmm#mmm# ",
-		"#mm#mmmmmm#mm#  ",
-		"#mrrmm#mmmrrm#  ",
-		"#mmmmm#y#mmmm#  ",
-		" #mmmmmmmmmm#   ",
-		" #xxxxxxxxxx#   ",
-		" #mmmm#yy#mm#   ",
-		" #mmm#yyyy#m#   ",
-		" #smm#yyyy#s#   ",
-		"  ###########   "],
-	"snake": [
-		"     #####      ",
-		"    #hmmmm#     ",
-		"   #hm#mm#m#    ",
-		"   #mm#mm#m#    ",
-		"   #mmmmmmm#    ",
-		"    #mmrmm#     ",
-		"     #mm#  ##   ",
-		"     #mm# #x#   ",
-		"   ##mmmm##x#   ",
-		"  #hmmxxxmmm#   ",
-		" #hmxmmmmmxmm#  ",
-		" #mxmmmmmmmxm#  ",
-		" #smmmmmmmmms#  ",
-		"  ##ssssssss##  ",
-		"    ########    "],
-	"fish": [
-		"           ##   ",
-		"       ####hs#  ",
-		"  ##  #hhmmms#  ",
-		" #xx##hhmmmmmm# ",
-		" #xxxmmmmmm#mmm#",
-		"  #xxmsmmmmmmm# ",
-		"  #xsmmmmmmmms# ",
-		" #xx##myyyss#   ",
-		"  ##  ######    "],
-	"stone": [
-		"      #####     ",
-		"   ###hhhhm##   ",
-		"  #hhhmmmmmmm#  ",
-		" #hmmmmmsmmmmm# ",
-		"#hmm#mmmsm#mmmm#",
-		"#mmmmmmmmsmmmmm#",
-		"#smmmmxyymmmmms#",
-		" #ssssmmmmmsss# ",
-		"  ##sssssss##   ",
-		"    #######     "],
-	"funst": [
-		"      ####      ",
-		"   ###hmmh###   ",
-		"  #mmyymmmyxm#  ",
-		" #hmmmmmmmmmmh# ",
-		"#hmm#mmmmmm#mmh#",
-		"#mmmmmmmymmmmmm#",
-		" #smmm#yy#mmms# ",
-		"  #ssssssssss#  ",
-		"   #mm####mm#   ",
-		"    ##    ##    "],
-}
+func _init():
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 func box(x,y,w,h,c):
 	draw_rect(Rect2(roundi(x),roundi(y),w,h), Color(c))
@@ -364,49 +30,34 @@ func disc(x,y,r,c):
 		var span := roundi(sqrt(r*r-j*j))
 		box(x-span,y+j,2*span+1,1,c)
 
-func stamp(pattern, x, y, z=1, pal := {}):
-	for row in pattern.size():
-		var line: String = pattern[row]
-		for col in line.length():
-			var ch := line[col]
-			if ch != " ":
-				box(x+col*z,y+row*z,z,z,pal.get(ch, PAL.get(ch, NIGHT)))
-
-## Both the item list and loot on the floor call this same category-only atlas.
-## No kind-specific shapes, tints, quantity, or identification state are consulted.
+## 共通の原寸画像。道具は種類・未識別名・装備状態を見ず分類だけで描く。
 static func icon_key(item: Dictionary) -> String:
 	return "coin" if item.get("kind")=="円" else Items.type_of(item)
 
-static func icon_image(key: String) -> Image:
-	var im := Image.create_empty(16,16,false,Image.FORMAT_RGBA8)
-	var rows: Array = ICONS.get(key,[])
-	if rows.is_empty(): return im
-	var width := 0
-	for row: String in rows: width = maxi(width,row.length())
-	var ox := floori((16-width)/2.0)
-	var oy := floori((16-rows.size())/2.0)
-	for y in rows.size():
-		for x in rows[y].length():
-			var ch: String = rows[y][x]
-			if ch != " ": im.set_pixel(x+ox,y+oy,Color(PAL.get(ch,NIGHT)))
-	return im
+static func sprite_image(key: String) -> Image:
+	if not _images.has(key):
+		var m: Dictionary = Monsters.MONSTERS.get(key,Monsters.PENDING.get(key,{}))
+		if not m.is_empty(): _images[key] = MonsterSprites.new().make(m.family,m.level)
+		else: _images[key] = ObjectSprites.new().make(key)
+	return _images[key]
+
+static func sprite_texture(key: String) -> Texture2D:
+	if not _textures.has(key): _textures[key] = ImageTexture.create_from_image(sprite_image(key))
+	return _textures[key]
 
 static func category_icon(item: Dictionary) -> Texture2D:
-	var key := icon_key(item)
-	if not _item_cache.has(key): _item_cache[key] = ImageTexture.create_from_image(icon_image(key))
-	return _item_cache[key]
+	return sprite_texture(icon_key(item))
 
-func item_sprite(item: Dictionary, x:int, y:int):
-	draw_texture(category_icon(item), Vector2(x+4,y+4))
+func paint_sprite(key: String, origin: Vector2i, zoom := 1):
+	if zoom == 1: draw_texture(sprite_texture(key),origin)
+	else: draw_texture_rect(sprite_texture(key),Rect2i(origin,Vector2i(32,32)*zoom),false)
 
-func monster(kind: String, x, y):
-	var m: Dictionary = Monsters.MONSTERS.get(kind, Monsters.MONSTERS["ずんだもち"])
-	var shape = GREEN if m.shape == "zunda" else SHAPES.get(m.shape,SHAPES["mochi"])
-	var pal: Dictionary = {"#": NIGHT, "e": NIGHT, "r": "fa9584"}
-	if m.shape == "zunda": pal = {}
-	pal.merge(m.pal, true)
-	var w: int = shape[0].length()
-	stamp(shape, x + 12 - w/2, y + 20 - shape.size(), 1, pal)
+func shadow(a: Vector2i, half_width := 11):
+	var x := a.x+16
+	var y := a.y+26
+	box(x-half_width,y-2,half_width*2+1,5,"21142c43")
+	box(x-half_width+3,y-3,half_width*2-5,7,"21142c30")
+	box(x-half_width+5,y,half_width*2-8,2,"21142c48")
 
 func bloom(x,y,z=1):
 	for v in [Vector2i(-2,0),Vector2i(0,-2),Vector2i(2,0),Vector2i(-1,2),Vector2i(1,2)]:
@@ -495,8 +146,8 @@ func landscape():
 		bloom(245+(i*47)%225,210+(i*31)%47)
 	box(318,207,53,4,"5d3447")
 	box(389,206,25,3,"5d3447")
-	stamp(WHITE,318,161+roundi(sin(tick*2)),3)
-	stamp(GREEN,384,177+roundi(sin(tick*3)),2)
+	paint_sprite("hero",Vector2i(312,149+roundi(sin(tick*2))),2)
+	paint_sprite("ずんだもち",Vector2i(369,150+roundi(sin(tick*3))),2)
 	box(450,39,2,104,"42253a")
 	box(261,115,2,47,"42253a")
 	box(253,114,38,3,"42253a")
@@ -616,45 +267,6 @@ func field_detail(p:Vector2i,a:Vector2i):
 		box(x+6,y+11,8,4,"6e8980"); box(x+8,y+10,5,1,"a1a58a")
 		box(x+16,y+15,3,1,"91b3a7")
 
-func exit_marker(a: Vector2i, field:bool):
-	if field:
-		box(a.x+1,a.y+18,22,4,"738853")
-		stamp(CAVE_MOUTH,a.x,a.y+1,1,CAVE_PAL)
-		# Shallow steps visually lead into the solid dark arch, not off its side.
-		box(a.x+6,a.y+19,12,2,"bcac8a"); box(a.x+5,a.y+21,14,1,"d6bc8e")
-	else:
-		box(a.x+1,a.y+1,22,22,"ffeead")
-		box(a.x+2,a.y+2,20,20,NIGHT)
-		for j in 4:
-			box(a.x+4+j,a.y+4+j*4,16-j*2,2,["ffe9ac","edb775","b07a60","775062"][j])
-
-func castle_marker(a: Vector2i):
-	# 石垣、漆喰、二重の瓦屋根と金の鯱。
-	var x := a.x+12
-	var y := a.y+19
-	box(x-13,y-1,26,4,"475348")
-	box(x-12,y-3,24,5,"7f8581")
-	for i in range(-11,11,5): box(x+i,y,4,1,"c7c2a0")
-	for stage in 2:
-		var h := y-9-stage*7
-		var w := 10-stage*4
-		box(x-w-1,h-1,w*2+2,8,NIGHT)
-		box(x-w,h,w*2,6,"e7cc9c")
-		box(x-w,h+1,w*2,2,"fff5ca")
-		for side in [-1,1]:
-			box(x+side*(w-2)-1,h+1,2,3,"714247")
-			box(x+side*(w+2)-1,h-3,2,3,GOLD)
-		for j in 4:
-			var width := w+1-j*2
-			box(x-width,h-j-1,width*2,2,NIGHT)
-			box(x-width,h-j-2,width*2,1,["518583","376569","4c8e91","99c5ac"][j])
-		box(x-2,h-6,4,1,GOLD)
-	box(x-4,y-7,8,8,"af4141")
-	box(x-2,y-6,4,7,NIGHT)
-	box(x-5,y+1,10,1,"eee0b6")
-	box(x-6,y+2,12,1,"bcab8a")
-	box(x-7,y+3,14,1,"efcd96")
-
 func wait_clock(hero: Vector2i):
 	var p := hero+Vector2i(0,-20)
 	disc(p.x,p.y,7,NIGHT)
@@ -665,15 +277,6 @@ func wait_clock(hero: Vector2i):
 		box(p.x+i*hand.x,p.y+i*hand.y,1,1,"ffffff")
 	box(p.x,p.y-3,1,4,"ffffff")
 	disc(p.x,p.y,1,"ffffff")
-
-func trap_plate(a:Vector2i, uses:int):
-	# Arming unfolds a recognizable low plate, unlike the tied portable trap sprite.
-	# Once armed charges are public; the pressure plate never spoils its hidden subtype.
-	box(a.x+2,a.y+14,20,5,NIGHT); box(a.x+4,a.y+9,16,8,NIGHT)
-	box(a.x+5,a.y+10,14,5,"6c8490"); box(a.x+3,a.y+15,18,2,"55636e")
-	box(a.x+7,a.y+11,10,1,"a9cdca")
-	box(a.x+10,a.y+10,4,5,"dfaf7e"); box(a.x+9,a.y+11,6,2,"ffe09b")
-	for i in clampi(uses,0,5): box(a.x+5+i*3,a.y+17,2,1,"f3cc8b")
 
 func condition_marks(a:Vector2i, conditions:Dictionary, turn:int):
 	# Different silhouettes as well as colors; no item names or hidden effects shown.
@@ -698,6 +301,112 @@ func camera_center() -> Vector2:
 	# arrival and the player stays clear of the overlays even at its coast.
 	return Vector2(4.5,clampf(hero_view.y,3.5,5.55)) if app.display_game.s.area=="field" else hero_view
 
+func grid_overlay(offset: Vector2i, center: Vector2i):
+	if not app.options.grid and not app.turning: return
+	var s: Dictionary = app.display_game.s
+	for y in range(center.y-6,center.y+7):
+		for x in range(center.x-8,center.x+9):
+			var p := Vector2i(x,y)
+			if not _seen(p) or not app.display_game.terrain_open(p,true): continue
+			var a := offset+p*CELL
+			box(a.x,a.y,CELL.x,1,"fcf8ce91")
+			box(a.x,a.y,1,CELL.y,"fcf8ce91")
+			box(a.x,a.y+CELL.y-1,CELL.x,1,"34233d78")
+			box(a.x+CELL.x-1,a.y,1,CELL.y,"34233d78")
+	if app.turning:
+		var a: Vector2i = offset+(s.pos+s.face)*CELL
+		box(a.x,a.y,CELL.x,CELL.y,"ff213c8c")
+		box(a.x,a.y,CELL.x,1,"ff354e")
+		box(a.x,a.y+CELL.y-1,CELL.x,1,"ff354e")
+		box(a.x,a.y,1,CELL.y,"ff354e")
+		box(a.x+CELL.x-1,a.y,1,CELL.y,"ff354e")
+
+func enemy_sprite(e: Dictionary, a: Vector2i):
+	if app.display_game.buried(e):
+		shadow(a)
+		for i in 3:
+			var bump := roundi(sin(tick*6+i*2)*2)
+			box(a.x+7+i*6,a.y+21+bump,6,5,Monsters.MONSTERS[e.kind].burrow)
+			box(a.x+8+i*6,a.y+21+bump,4,1,"edbe85")
+		return
+	var floating: bool = Monsters.MONSTERS[e.kind].get("float",false)
+	var bounds := sprite_image(e.kind).get_used_rect()
+	shadow(a,clampi(bounds.size.x/2-1,8,14))
+	var lunge: Vector2 = app.strike_motion(e)
+	a += Vector2i(lunge.round())
+	var bob := roundi(sin(tick*4+e.id)) - (3 if floating else 0)
+	paint_sprite(e.kind,a+Vector2i(0,bob))
+	if lunge.length() > 4:
+		var hit := a+Vector2i(16,17)+Vector2i((lunge*1.8).round())
+		box(hit.x-3,hit.y,7,1,"ff8b63")
+		box(hit.x,hit.y-3,1,7,"ffe5b2")
+		box(hit.x-1,hit.y-1,3,3,"fff7dc")
+	condition_marks(a,e.get("conditions",{}),app.display_game.s.turns)
+
+func hero_sprite(a: Vector2i):
+	var s: Dictionary = app.display_game.s
+	var hero := a-SPRITE+CENTER
+	shadow(a,12)
+	var push: Vector2i = s.face*roundi(app.swing*4)
+	var hop := -roundi(absf(sin(app.walk_t*PI))*3) if app.walking() else roundi(sin(tick*3))
+	var key := "hero"
+	if app.display_game.timed("protection"): key = "protected"
+	if app.display_game.timed("sleep"): key = "asleep"
+	paint_sprite(key,a+push+Vector2i(0,hop))
+	var tip: Vector2i = hero+s.face*Vector2i(13,12)
+	disc(tip.x,tip.y+hop,3,NIGHT)
+	disc(tip.x,tip.y+hop,2,"ff6364" if app.turning else GOLD)
+
+# 奥のマスから手前へ。大きい敵の頭やプレイヤーの足元が不自然に重ならないようにする。
+func actors(offset: Vector2i):
+	var s: Dictionary = app.display_game.s
+	var sprites := [["hero",s,app.view_pos()]]
+	for group in ["enemies","npcs","allies"]:
+		for actor in s[group]:
+			if actor.hp<=0 or not _seen(actor.pos): continue
+			var pos: Vector2 = app.enemy_view(actor) if group=="enemies" else Vector2(actor.pos)
+			sprites.append([group,actor,pos])
+	sprites.sort_custom(func(a,b): return a[2].y < b[2].y)
+	for row in sprites:
+		var a := offset + Vector2i((Vector2(row[2])*Vector2(CELL)).round()) + SPRITE
+		match row[0]:
+			"hero": hero_sprite(a)
+			"enemies": enemy_sprite(row[1],a)
+			_:
+				shadow(a)
+				paint_sprite(row[0],a+Vector2i(0,roundi(sin(tick*3))))
+				condition_marks(a,row[1].get("conditions",{}),s.turns)
+
+func floor_objects(offset: Vector2i, field: bool):
+	var s: Dictionary = app.display_game.s
+	if _seen(s.stairs): paint_sprite("cave" if field else "stairs",offset+s.stairs*CELL+SPRITE)
+	if field: paint_sprite("castle",offset+Expedition.CASTLE_GATE*CELL+SPRITE)
+	for p: Vector2i in s.traps:
+		if not _seen(p): continue
+		var a := offset+p*CELL+SPRITE
+		paint_sprite("plate",a)
+		for i in clampi(s.traps[p].uses,0,5): box(a.x+9+i*3,a.y+26,2,1,GOLD)
+	for p: Vector2i in s.hazards:
+		if _seen(p) and s.hazards[p].visible:
+			paint_sprite(s.hazards[p].kind,offset+p*CELL+SPRITE)
+	for p: Vector2i in s.items:
+		if not _seen(p): continue
+		var a := offset+p*CELL+SPRITE
+		shadow(a,9)
+		paint_sprite(icon_key(s.items[p]),a+Vector2i(0,roundi(sin(tick*3))))
+		box(a.x+5,a.y+6,1,4,"fff2ae")
+		box(a.x+4,a.y+7,3,1,"fff2ae")
+
+func facing_frame(offset: Vector2i):
+	var s: Dictionary = app.display_game.s
+	# 敵、床の道具、階段に隠れないよう選択マスの四隅は最後に描く。
+	var a: Vector2i = offset+(s.pos+s.face)*CELL
+	for x in [0,CELL.x-1]:
+		for y in [0,CELL.y-1]:
+			box(a.x+x-(6 if x else 0),a.y+y-(1 if y else 0),7,2,"ff354e")
+			box(a.x+x-(1 if x else 0),a.y+y-(6 if y else 0),2,7,"ff354e")
+			box(a.x+x,a.y+y,1,1,"fff3cc")
+
 func world():
 	var s: Dictionary = app.display_game.s
 	var hero_view: Vector2 = app.view_pos()
@@ -718,59 +427,11 @@ func world():
 			for x in range(-1,11):
 				var p := Vector2i(x,y)
 				field_detail(p,offset+p*CELL)
-	if _seen(s.stairs): exit_marker(offset+s.stairs*CELL+SPRITE,field)
-	if field: castle_marker(offset+Expedition.CASTLE_GATE*CELL+SPRITE)
-	for p: Vector2i in s.get("traps",{}):
-		if _seen(p): trap_plate(offset+p*CELL+SPRITE,s.traps[p].get("uses",0))
-	for p: Vector2i in s.items:
-		if not _seen(p): continue
-		var a: Vector2i = offset + p*CELL + SPRITE
-		box(a.x+5,a.y+18,14,3,"382d4748")
-		var bob := roundi(sin(tick*3))
-		item_sprite(s.items[p],a.x,a.y+bob)
-		box(a.x+3,a.y+4,1,4,"fff2ae")
-		box(a.x+2,a.y+5,3,1,"fff2ae")
-	for e in s.enemies:
-		if not _seen(e.pos): continue
-		var a := offset + Vector2i((app.enemy_view(e)*Vector2(CELL)).round()) + SPRITE
-		if app.display_game.buried(e):
-			box(a.x+4,a.y+15,16,3,"33233880")
-			for i in 3:
-				var bump := roundi(sin(tick*6+i*2)*2)
-				box(a.x+5+i*5,a.y+13+bump,5,4,Monsters.MONSTERS[e.kind].burrow)
-				box(a.x+5+i*5,a.y+13+bump,4,1,"edbe85")
-			continue
-		var m: Dictionary = Monsters.MONSTERS.get(e.kind, {})
-		var floating: bool = m.get("float", false)
-		box(a.x+4,a.y+17+(3 if floating else 0),16,4,"30283c60")
-		var lunge: Vector2 = app.strike_motion(e)
-		a += Vector2i(lunge.round())
-		if lunge.length() > 4:
-			var hit := a+Vector2i(12,12)+Vector2i((lunge*1.8).round())
-			box(hit.x-3,hit.y,7,1,"ff8b63")
-			box(hit.x,hit.y-3,1,7,"ffe5b2")
-			box(hit.x-1,hit.y-1,3,3,"fff7dc")
-		monster(e.kind, a.x, a.y+1+roundi(sin(tick*4+e.id)) - (3 if floating else 0))
-		condition_marks(a,e.get("conditions",{}),s.turns)
-	for group in ["npcs","allies"]:
-		var tint := {"w":"ffb186","s":"ed8367","d":"c55b50"} if group=="npcs" else {"w":"ddcfff","s":"b99ce9","d":"8368bb"}
-		for actor in s.get(group,[]):
-			if actor.hp <= 0 or not _seen(actor.pos): continue
-			var a: Vector2i = offset + actor.pos*CELL + SPRITE
-			box(a.x+4,a.y+17,16,4,"30283c60")
-			stamp(WHITE,a.x+3,a.y+3+roundi(sin(tick*3)),1,tint)
-			condition_marks(a,actor.get("conditions",{}),s.turns)
+	grid_overlay(offset,center)
+	floor_objects(offset,field)
+	actors(offset)
+	if app.turning: facing_frame(offset)
 	var hero := offset + Vector2i((hero_view*Vector2(CELL)).round()) + CENTER
-	box(hero.x-9,hero.y+5,18,5,"30283c69")
-	var push: Vector2i = s.face*roundi(app.swing*4)
-	var hop := -roundi(absf(sin(app.walk_t*PI))*3) if app.walking() else roundi(sin(tick*3))
-	var hero_tint := {}
-	if app.display_game.timed("protection"): hero_tint = {"s":"b9e7de","d":"83bbc6"}
-	if app.display_game.timed("sleep"): hero_tint["w"] = "dfd3ef"
-	stamp(WHITE,hero.x-9+push.x,hero.y-9+push.y+hop,1,hero_tint)
-	var tip: Vector2i = hero+s.face*11
-	disc(tip.x,tip.y+hop,3,NIGHT)
-	disc(tip.x,tip.y+hop,2,GOLD)
 	if app.diagonal:
 		for d in [Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1),Vector2i(1,1)]:
 			var corner: Vector2i = hero + d*Vector2i(15,12)

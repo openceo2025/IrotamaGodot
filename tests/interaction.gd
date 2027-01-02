@@ -53,6 +53,7 @@ func screen(label := "") -> Image:
 func scene_setup():
 	g.start(238)
 	var s := g.s
+	s.hazards.clear()
 	s.walk = {}
 	s.rooms = {}
 	s.water = {}
@@ -273,7 +274,7 @@ func feedback():
 	s.enemies.clear()
 	s.regen = 99
 	g.wait_turn()
-	check(amounts()==[-5,1],"natural regen popup")
+	check(amounts()==[-5],"natural recovery has no popup")
 	s.bag = [Items.make("色玉")]
 	s.hp = 2
 	g.receive_damage(99,{},"fire")

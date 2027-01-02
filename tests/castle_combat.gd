@@ -32,6 +32,7 @@ func arena() -> Dictionary:
 	var s := g.s
 	s.enemies.clear()
 	s.items.clear()
+	s.hazards.clear()
 	s.walk.clear()
 	s.rooms.clear()
 	for x in range(2,36):

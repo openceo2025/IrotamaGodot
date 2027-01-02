@@ -78,6 +78,7 @@ func maps():
 ## An explicit open training room for combat/input regressions; generation is tested separately.
 func training_room(g):
 	var s: Dictionary = g.s
+	s.hazards.clear()
 	s.walk.clear()
 	s.water.clear()
 	s.rooms.clear()
@@ -124,7 +125,7 @@ func monsters():
 	e.hp = 999
 	g.s.enemies[0].atk = 0
 	g.attack()
-	check(s.hp == 21 - dealt/4 - 1, "thorns hp %d dealt %d" % [s.hp, dealt])
+	check(s.hp == 21 - dealt/4 + 1 - 1, "thorns hp %d dealt %d" % [s.hp, dealt])
 	# スイルン：攻撃すると25%で装備中の剣が-1
 	s.bag = [{"kind":"剣","plus":3}]
 	s.gear["剣"] = 0
@@ -173,7 +174,7 @@ func monsters():
 		g.end_turn()
 		if s.hp == 99 - g.hit_damage(3, s.def): hits += 1
 	check(hits > 5, "powder ignores shield %d/30" % hits)
-	# マネキネコ：お金を盗んでワープ、倒すと落とす
+	# マネキネコ：お金を盗んで攻撃、倒すと落とす
 	s.gold = 300
 	s.pos = g.s.stairs
 	e = fight(g, "マネキネコ", s.pos + Vector2i.LEFT)
@@ -201,11 +202,10 @@ func monsters():
 	g.end_turn()
 	check(s.hp == 999 - g.hit_damage(10, s.def), "fast1 hits once")
 	e = fight(g, "カイルン", s.pos + Vector2i.RIGHT)
-	s.regen = -1000000
 	e.atk = 10
 	s.hp = 500
 	for i in 4: g.end_turn()
-	check(s.hp == 500 - 2*g.hit_damage(10, s.def), "slow hits every other turn %d" % s.hp)
+	check(s.hp == 500 + 4*5 - 2*g.hit_damage(10, s.def), "slow hits every other turn %d" % s.hp)
 	print("MONSTERS checked")
 
 func walk_anim():
@@ -294,10 +294,12 @@ func run():
 	var z = g.spawn("ずんだもち中", s.pos+Vector2i.LEFT)
 	s.hp = 15
 	tap(KEY_J)
-	check(s.hp==15-g.hit_damage(4,g.defense()) and z.hp==1,"hit hp %d enemy %d" % [s.hp, z.hp])
+	check(s.hp==15 and z.hp==1 and g.response_pending(),"hit hp %d enemy %d" % [s.hp, z.hp])
 	tap(KEY_J)
 	check(s.xp==0 and z.hp==1,"second attack waits for recovery")
 	await create_timer(app.ATTACK_PAUSE+.06).timeout
+	check(s.hp==15-g.hit_damage(4,g.defense()),"enemy hit after the player")
+	await create_timer(.24).timeout
 	check(s.xp==3 and s.enemies.is_empty(),"kill")
 	s.gold = 0
 	s.items[s.pos+Vector2i.RIGHT] = {"kind":"円","amount":80}
