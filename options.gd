@@ -7,12 +7,14 @@ const FAST_DASH := .065
 var path := "user://game_options.cfg"
 var opacity := 25
 var fast := false
+var grid := false
 
 func restore():
 	var cfg := ConfigFile.new()
 	if path.is_empty() or cfg.load(path) != OK: return
 	var value = cfg.get_value("display","opacity",25)
 	opacity = clampi(value,0,100) if value is int else 25
+	grid = is_same(cfg.get_value("display","grid",false),true)
 	fast = is_same(cfg.get_value("display","fast",false),true)
 
 func save() -> bool:
@@ -20,6 +22,7 @@ func save() -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display","opacity",opacity)
 	cfg.set_value("display","fast",fast)
+	cfg.set_value("display","grid",grid)
 	return cfg.save(path) == OK
 
 func duration(dashing := false) -> float:

@@ -5,7 +5,7 @@ const Art = preload("res://art.gd")
 const Items = preload("res://items.gd")
 const Options = preload("res://options.gd")
 const ROWS := 12
-const ATTACK_PAUSE := .28
+const ATTACK_PAUSE := .30
 const TAP_TIME := .23
 var options := Options.new()
 var quick_bag := false
@@ -15,6 +15,9 @@ var diagonal := false
 var diagonal_used := false
 var axes := {}
 var recovery := 0.0
+var combat_clock := Time.get_ticks_usec
+var action_started_us := 0
+var stairs_pending := false
 var buffered := 0
 var buffered_dash := false
 var buffered_turn := false
@@ -100,6 +103,7 @@ func chime(kind):
 func show_mode(value: String, selected := 0):
 	if value == "title" or mode == "title": clear_numbers()
 	if value != "play":
+		turning = false
 		tap_k = false
 		diagonal = false
 		axes.clear()
@@ -195,13 +199,14 @@ func choices() -> Array:
 	match mode:
 		"title": return ["プレイ", "終了"]
 		"menu": return ["持ち物", "足元", "設定", "中断"]
-		"settings": return ["マップの不透明度","歩く速度","戻る"]
+		"settings": return ["マップの不透明度","歩く速度","マス目表示","戻る"]
 		"castle": return ["根性の城に入る","キャンセル"]
 		"pry": return ["こじ開ける","キャンセル"]
 		"stairs": return ["洞窟に入る" if game.s.area=="field" else "階段を下る", "キャンセル"]
 		"dead": return ["メニューへ"]
 		"foot":
 			if game.at_castle_gate(): return ["根性の城に入る"]
+			if game.s.hazards.has(game.s.pos): return ["踏む","戻る"]
 			if game.s.items.has(game.s.pos): return [game.item_name(game.s.items[game.s.pos])+"を拾う"]
 			if game.s.pos == game.s.stairs: return ["階段を下る"]
 			return ["戻る"]
@@ -236,8 +241,12 @@ func take_turn(command: Callable, cue := ""):
 	var t: int = game.s.turns
 	var phase: int = game.s.fast_phase
 	var ok: bool = command.call()
+	game.delay_enemy_attacks = false
 	if ok and cue != "": chime(cue)
-	if ok or game.s.turns != t or game.s.fast_phase != phase:
+	if ok or game.response_pending() or game.s.turns != t or game.s.fast_phase != phase:
+		if before.floor != game.s.floor:
+			floor_transition()
+			return
 		if game.distance(before.pos,game.s.pos) > 2: finish_walk()
 		else: animate(before, options.duration())
 		show_mode("play")
@@ -273,7 +282,8 @@ func choose():
 				error = "保存できませんでした。空き容量をご確認ください。"
 				queue_redraw()
 		"settings":
-			if cursor == 2: show_mode("menu",2)
+			if cursor == 3: show_mode("menu",2)
+			elif cursor == 2: change_setting(-1 if options.grid else 1)
 			else: change_setting(-1 if cursor==1 and options.fast else 1)
 		"pry":
 			if cursor == 0: take_turn(func(): return game.pry_bundle(item_index),"confirm")
@@ -319,22 +329,34 @@ func choose():
 		"foot":
 			if game.at_castle_gate(): show_mode("castle")
 			elif game.s.pos == game.s.stairs: show_mode("stairs")
+			elif game.s.hazards.has(game.s.pos):
+				if cursor == 0: take_turn(game.step_on_hazard,"trap")
+				else: back()
 			elif game.s.items.has(game.s.pos):
+				begin_action()
 				if game.can_act(): game.take()
 				show_mode("play")
 				after_turn()
 			else: show_mode("menu",1)
 		"stairs","castle":
+			begin_action()
 			if cursor == 0 and game.descend():
-				clear_numbers()
-				finish_walk()
-				queued = 0
-				fx.clear()
-				fx_t = 0
-				chime(990)
+				floor_transition()
+				return
 			show_mode("play")
 			after_turn()
 		"dead": show_mode("title")
+
+func floor_transition():
+	clear_numbers()
+	finish_walk()
+	queued = 0
+	fx.clear()
+	fx_t = 0
+	swing = 0
+	chime("stairs")
+	show_mode("play")
+	after_turn()
 
 func back():
 	chime(390)
@@ -358,6 +380,7 @@ func on_hp_changed(actor: Dictionary, delta: int):
 func clear_numbers():
 	hp_numbers.clear()
 	strikes.clear()
+	stairs_pending = false
 	recovery = 0
 	buffered = 0
 	wait_spin = 0
@@ -368,7 +391,7 @@ func on_enemy_attack(actor: Dictionary, target: Vector2i):
 	var previous: Dictionary = strikes.get(actor.id,{})
 	# 倍速の2回攻撃だけを連ねる。前のターンの残り時間は新しい攻撃に加えない。
 	var count: int = previous.get("count",0) if previous.get("turn",-1)==game.s.turns else 0
-	strikes[actor.id] = {"dir":Vector2(target-actor.pos).normalized(),"time":-.06,
+	strikes[actor.id] = {"dir":Vector2(target-actor.pos).normalized(),"time":0.0,
 		"turn":game.s.turns,"count":mini(2,count+1),"duration":options.duration()}
 
 func strike_motion(e: Dictionary) -> Vector2:
@@ -380,6 +403,11 @@ func strike_motion(e: Dictionary) -> Vector2:
 	return strike.dir * amount
 
 func after_turn():
+	game.delay_enemy_attacks = false
+	if game.response_pending():
+		recovery = ATTACK_PAUSE
+		held = 0
+		queued = 0
 	if not game.effects.is_empty():
 		fx = game.effects.duplicate()
 		fx_t = .35
@@ -387,6 +415,9 @@ func after_turn():
 	if game.s.hp <= 0:
 		var ending := game.note
 		var lost_floor: int = game.s.floor
+		recovery = 0
+		stairs_pending = false
+		buffered = 0
 		last_battle = Dungeon.new()
 		last_battle.s = game.s
 		last_battle.note = ending
@@ -406,10 +437,15 @@ func after_turn():
 	queue_redraw()
 
 ## 行動前の位置を覚えておき、行動後にそこから滑らかに動かす。
-func snapshot() -> Dictionary:
+func begin_action():
+	action_started_us = combat_clock.call()
+	game.delay_enemy_attacks = true
+
+func snapshot(delay_attacks := true) -> Dictionary:
+	if delay_attacks: begin_action()
 	turn_paths = {}
 	for e in game.s.enemies: turn_paths[e.id] = [e.pos]
-	return {"pos": game.s.pos, "enemies": turn_paths}
+	return {"pos":game.s.pos, "enemies":turn_paths, "floor":game.s.floor}
 
 # 倍速で曲がった角を直線で横切らず、実際に歩いたマスを順に補間する。
 func on_enemy_step(e: Dictionary, origin: Vector2i):
@@ -460,7 +496,11 @@ func step(key: int, carry: float, sprint: bool, turn_only: bool):
 		return
 	var before := snapshot()
 	if game.move(d,sprint):
-		animate(before,options.duration(sprint),carry)
+		if before.floor != game.s.floor:
+			floor_transition()
+			return
+		if game.distance(before.pos,game.s.pos)>1: finish_walk()
+		else: animate(before,options.duration(sprint),carry)
 		if game.s.hp < old_hp:
 			flash = .18
 			chime(175)
@@ -473,14 +513,15 @@ func step(key: int, carry: float, sprint: bool, turn_only: bool):
 		elif game.s.pos == game.s.stairs and game.s.hp > 0:
 			held = 0
 			queued = 0
-			if game.s.area=="field" and game.enter_cave():
+			if game.response_pending(): stairs_pending = true
+			elif game.s.area=="field" and game.enter_cave():
 				clear_numbers()
 				finish_walk()
 				chime("stairs")
 			else: show_mode("stairs")
 	else:
 		held = 0
-		if old_turn != game.s.turns: animate(before,options.duration())
+		if game.response_pending() or old_turn != game.s.turns: animate(before,options.duration())
 	after_turn()
 
 func do_wait():
@@ -497,18 +538,9 @@ func do_wait():
 		after_turn()
 
 func _process(delta):
+	var recovering := recovery > 0
 	art.tick += delta
 	if tap_k: tap_elapsed += delta
-	if recovery > 0:
-		recovery = maxf(0,recovery-delta)
-		if recovery == 0 and buffered != 0 and mode == "play":
-			var next := buffered
-			buffered = 0
-			if next in DIRECTIONS:
-				finish_walk()
-				held = next if axes.has(next) or (diagonal and axes.size()>=2) else 0
-				step(next,0,buffered_dash,buffered_turn)
-			else: play_key(next)
 	if mode=="play" and dash and attack_held and recovery <= 0 and game.s.area=="dungeon":
 		wait_delay -= delta
 		if wait_delay<=0.0:
@@ -547,6 +579,44 @@ func _process(delta):
 	elif next_draw <= 0:
 		next_draw = .085
 		art.queue_redraw()
+
+	# 新しい反撃の時刻はここで0にする。このフレームまでの経過分を二重に引かない。
+	if recovering: advance_combat(delta)
+
+func advance_combat(delta: float):
+	if game.response_pending():
+		# 入力の前にかかった描画時間を含めず、行動開始から300ms経った最初のフレームで反撃。
+		var elapsed_us: int = combat_clock.call() - action_started_us
+		recovery = ATTACK_PAUSE - elapsed_us / 1_000_000.0
+	else: recovery = maxf(0,recovery-delta)
+	if recovery > .000001: return
+	recovery = 0
+	if game.response_pending():
+		var before := snapshot(false)
+		var hp: int = game.s.hp
+		game.resolve_response()
+		animate(before,options.duration())
+		if game.s.hp < hp:
+			flash = .18
+			chime(175)
+		after_turn()
+		if last_battle != null: return
+		if stairs_pending:
+			stairs_pending = false
+			show_mode("stairs")
+			return
+		# 入力を保持したまま、敵が踏み込むところまでは見せる。
+		recovery = options.duration()*.6
+		return
+	if buffered == 0 or mode != "play": return
+	var next := buffered
+	buffered = 0
+	if next in DIRECTIONS:
+		finish_walk()
+		held = next if axes.has(next) or (diagonal and axes.size()>=2) else 0
+		step(next,0,buffered_dash,buffered_turn)
+	elif next == KEY_K: open_quick_bag()
+	else: play_key(next)
 
 func _notification(what):
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -617,13 +687,13 @@ func _input(event):
 			var open := tap_k and tap_elapsed <= TAP_TIME and mode=="play"
 			tap_k = false
 			if open:
-				finish_walk()
-				quick_bag = true
-				show_mode("bag")
-				chime(520)
+				if game.response_pending(): buffered = KEY_K
+				else: open_quick_bag()
 			return
 	elif event.pressed: tap_k = false
-	if key == KEY_U and (mode == "play" or not event.pressed): turning = event.pressed
+	if key == KEY_U and (mode == "play" or not event.pressed):
+		turning = event.pressed
+		art.queue_redraw()
 	if key == KEY_J: attack_held = event.pressed and mode=="play"
 	if mode=="play" and event.pressed and key in [KEY_J,KEY_K] and attack_held and dash:
 		tap_k = false
@@ -701,7 +771,16 @@ func move_grid(key: int):
 	chime(520)
 	queue_redraw()
 
+func open_quick_bag():
+	finish_walk()
+	quick_bag = true
+	show_mode("bag")
+	chime(520)
+
 func play_key(key: int):
+	if game.response_pending() and key == KEY_I:
+		buffered = KEY_I
+		return
 	if recovery > 0 and (key in DIRECTIONS or key in [KEY_J,KEY_L]):
 		buffered = key
 		buffered_dash = dash
@@ -737,8 +816,12 @@ func play_key(key: int):
 		var before := snapshot()
 		var turns: int = game.s.turns
 		if game.shoot():
+			if before.floor != game.s.floor:
+				floor_transition()
+				return
 			chime("throw")
-			animate(before,options.duration())
+			if game.distance(before.pos,game.s.pos)>1: finish_walk()
+			else: animate(before,options.duration())
 		elif turns != game.s.turns: animate(before,options.duration())
 		after_turn()
 
@@ -821,8 +904,9 @@ func bar(x,title_text,amount,maximum,color,number):
 func status_summary() -> Array:
 	var s := display_game.s
 	var rows := []
-	for pair in [["sleep","眠り"],["speed","倍速"],["protection","保護"],["sword_anko","宝刀：攻撃2倍"]]:
-		var left := display_game.effect_left(pair[0])
+	if s.house_room != -1 and s.rooms.get(s.pos,-1)==s.house_room: rows.append("モンスターハウス")
+	for pair in [["sleep","眠り"],["confusion","混乱"],["stuck","ねばねば"],["weakened","攻撃力75％"],["speed","倍速"],["protection","保護"],["sword_anko","宝刀：攻撃2倍"]]:
+		var left := display_game.effect_left(pair[0]) - int(display_game.response_pending())
 		if left > 0: rows.append("%s %d" % [pair[1],mini(left,30) if pair[0]=="sword_anko" else left])
 	for pair in [["zunda_food","ずんだ：状態防止"],["kinako_food","きなこ：満タンで粉"],["anko_food","あんこ：被ダメージ軽減"]]:
 		if s.floor_status.has(pair[0]): rows.append(pair[1])
@@ -885,26 +969,33 @@ func minimap():
 		if s.explored.has(p): map_mark(p,"72dce6",12)
 	for p in s.traps:
 		if s.explored.has(p): map_mark(p,"ed8daa",12)
+	for p in s.hazards:
+		if s.explored.has(p) and s.hazards[p].visible: map_mark(p,"ff6d66",13)
 	if s.explored.has(s.stairs): map_mark(s.stairs,GOLD,16)
 	var colors := {"enemies":"bade72","npcs":"ff9871","allies":"bea4ff"}
 	for group in colors:
 		for actor in s[group]:
 			var p: Vector2i = actor.pos
 			if actor.hp <= 0 or not display_game.map_in_sight(p): continue
-			var on_object: bool = s.items.has(p) or s.traps.has(p) or p==s.stairs
+			var on_object: bool = s.items.has(p) or s.traps.has(p) or s.hazards.get(p,{}).get("visible",false) or p==s.stairs
 			map_mark(p,colors[group],6 if on_object else 12)
 	var marker := Rect2(map_center(s.pos)-Vector2(10,10),Vector2(20,20))
 	draw_rect(marker,map_color("ffffff"),false,3.0)
-	if not s.items.has(s.pos) and not s.traps.has(s.pos) and s.pos != s.stairs:
+	if not s.items.has(s.pos) and not s.traps.has(s.pos) and not s.hazards.get(s.pos,{}).get("visible",false) and s.pos != s.stairs:
 		draw_rect(marker.grow(-4),map_color("ffffff"))
 
 func hud():
 	var s := display_game.s
 	rect(0,0,1440,86,"24192ef5")
 	rect(0,84,1440,2,"c18762")
-	label("野原" if s.area=="field" else "地下 %d 階"%s.floor,34,55,30,GOLD)
-	label("Lv. %d"%s.level,207,55,27)
-	label("経験値  %d / %d"%[s.xp,display_game.xp_for(s.level+1)],324,54,22,MUTED)
+	label("野原" if s.area=="field" else "地下 %d 階"%s.floor,28,55,29,GOLD,169)
+	label("Lv. %d"%s.level,202,55,26,CREAM,106)
+	var progress := "%d / %d"%[s.xp,display_game.xp_for(s.level+1)]
+	centered("経験値",412,31,17,MUTED,214)
+	var xp_size := 22
+	while xp_size>12 and font.get_string_size(progress,HORIZONTAL_ALIGNMENT_LEFT,-1,xp_size).x > 214:
+		xp_size -= 1
+	centered(progress,412,62,xp_size,CREAM,214)
 	bar(540,"体力",s.hp,s.max_hp,"ed6363","%d/%d"%[s.hp,s.max_hp])
 	bar(997,"満腹度",s.food,s.max_food,"f4b348","%d%%"%ceili(100.0*s.food/s.max_food))
 	var buffs := status_summary()
@@ -919,13 +1010,13 @@ func hud():
 		label(fit_name("L　"+display_game.item_name(ammo),17,186),1226,y,17,display_game.item_color(ammo),186)
 		y += 28
 	for buff in buffs:
-		label(buff,1226,y,17,"cce2a4",186)
+		label(buff,1226,y,17,"ff9d79" if buff=="モンスターハウス" else "cce2a4",186)
 		y += 28
 	rect(0,691,1440,119,"25192ff5")
 	rect(0,691,1440,2,"c18762")
 	label(display_game.note if display_game.note!="" else ("北西に根性の城　・　北東にまんじゅうの洞窟" if s.area=="field" else "%s　・　地下%d階　%s"%[s.dungeon_id,s.floor,s.biome]),35,737,22,CREAM,1080)
 	label("攻撃  %d　 防御  %d"%[display_game.attack_power(),display_game.defense()],1130,737,23,GOLD)
-	centered("QWE / AD / ZSC  移動　 O＋縦横  斜め　 K短押し  持ち物　 K＋移動  ダッシュ　 U  方向　 J  攻撃　 K＋J  足踏み　 L  遠距離　 I  メニュー",720,784,20,MUTED,1400)
+	centered("QWE / AD / ZSC  移動　 O＋縦横  斜め　 K短押し  持ち物　 K＋移動  ダッシュ　 U  方向・マス目　 J  攻撃　 K＋J  足踏み　 L  遠距離　 I  メニュー",720,784,20,MUTED,1400)
 
 func is_item_modal() -> bool:
 	return mode in ["bag","item","bundle_put","bundle_contents","bundle_item","name"]
@@ -1083,11 +1174,14 @@ func change_setting(direction: int, fine := false):
 		options.opacity = clampi(options.opacity + direction*(1 if fine else 5),0,100)
 	elif cursor == 1:
 		options.fast = direction>0
+	elif cursor == 2:
+		options.grid = direction>0
 	else: return
 	save_settings()
 	chime(520)
 
 func save_settings():
+	art.queue_redraw()
 	error = "" if options.save() else "設定を保存できませんでした。"
 	queue_redraw()
 
@@ -1104,23 +1198,24 @@ func settings_mouse(event: InputEvent):
 		options.opacity = clampi(roundi((point.x-SLIDER.position.x)*100/SLIDER.size.x),0,100)
 		queue_redraw()
 		return
-	for i in 3:
-		if not Rect2(345,268+i*103,750,83).has_point(point): continue
+	for i in choices().size():
+		if not setting_row(i).has_point(point): continue
 		cursor = i
 		if click:
 			if cursor==0: change_setting(1 if point.x>SLIDER.get_center().x else -1)
-			elif cursor==1:
-				options.fast = point.x>=835
-				save_settings()
+			elif cursor in [1,2]: change_setting(1 if point.x>=835 else -1)
 			else: choose()
 		queue_redraw()
 		return
 
+func setting_row(i: int) -> Rect2:
+	return Rect2(345,268+i*91,750,78)
+
 func settings_panel():
-	panel(301,144,838,525)
+	panel(301,144,838,590)
 	centered("設定",720,219,38,GOLD)
-	for i in 3:
-		var r := Rect2(345,268+i*103,750,83)
+	for i in choices().size():
+		var r := setting_row(i)
 		draw_rect(r,Color(GOLD if i==cursor else "705063"))
 		draw_rect(r.grow(-2),Color("563948" if i==cursor else "2b2034"))
 	label("マップの不透明度",367,318,23)
@@ -1129,14 +1224,18 @@ func settings_panel():
 	draw_rect(Rect2(SLIDER.position,Vector2(width,SLIDER.size.y)),Color("87dcb9"))
 	rect(SLIDER.position.x+width-5,294,10,33,GOLD)
 	centered("%d％"%options.opacity,1023,320,27,GOLD,112)
-	label("歩く速度",367,424,24)
-	for i in 2:
-		var active := (i==1)==options.fast
-		rect(620+216*i,387,200,51,GOLD if active else "352737")
-		centered("遅い" if i==0 else "早い",720+216*i,421,24,INK if active else MUTED,190)
-	centered("戻る",720,526,26,CREAM)
-	centered("W / S  選択　　 A / D  変更　　 Q / E  1％ずつ　　 K  戻る",720,604,20,GOLD,780)
-	centered("設定は自動で保存されます。" if error=="" else error,720,640,18,MUTED if error=="" else "ff9881",760)
+	for row in [1,2]:
+		var y := int(setting_row(row).position.y)+48
+		label(choices()[row],367,y,24)
+		var values := ["遅い","早い"] if row==1 else ["OFF","ON"]
+		for i in 2:
+			var active: bool = (i==1)==(options.fast if row==1 else options.grid)
+			rect(620+216*i,y-34,200,51,GOLD if active else "352737")
+			centered(values[i],720+216*i,y,24,INK if active else MUTED,190)
+	centered("戻る",720,589,26,CREAM)
+	centered("W / S  選択　　 A / D  変更　　 Q / E  1％ずつ　　 K  戻る",720,665,20,GOLD,780)
+	var hint := "Uを押している間はマス目と正面の赤いマスを表示します。" if cursor==2 else "設定は自動で保存されます。"
+	centered(hint if error=="" else error,720,699,18,MUTED if error=="" else "ff9881",760)
 
 func modal():
 	rect(0,0,1440,810,"180e2488")
@@ -1179,6 +1278,9 @@ func modal():
 			"foot":
 				if game.at_castle_gate(): sub = "根性の城の入口がある。"
 				elif s.pos==s.stairs: sub = "階段がある。"
+				elif s.hazards.has(s.pos):
+					var trap: Dictionary = s.hazards[s.pos]
+					sub = "%s　%s" % [trap.kind,"壊れない" if trap.uses < 0 else "残り%d回" % trap.uses]
 				elif s.items.has(s.pos): sub = game.item_name(s.items[s.pos])+"が落ちている。"
 				else: sub = "何もありません。"
 			"stairs": sub = "地下 %d 階へ進みますか？"%(s.floor+1)
@@ -1212,7 +1314,7 @@ func draw_hp_numbers():
 		ink.a = tone.a
 		var w := font.get_string_size(amount,HORIZONTAL_ALIGNMENT_LEFT,-1,30).x
 		var x := clampf(center.x-w*.5,6,1434-w)
-		var y := center.y-26.0-32.0*(1.0-pow(1.0-t,2))
+		var y := center.y-44.0-30.0*(1.0-pow(1.0-t,2))
 		# 連続攻撃・反射・即時回復の数字が同じ場所で重ならないようにする。
 		var box := Rect2(x-3,y-27,w+6,33)
 		while occupied.any(func(other): return other.intersects(box)):

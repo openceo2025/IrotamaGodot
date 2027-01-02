@@ -31,8 +31,9 @@ class PixelCanvas extends "res://art.gd":
 			rgb_tiles[key] = im
 		var image: Image = rgb_tiles[key]
 		pixels.blit_rect(image,Rect2i(Vector2i.ZERO,image.get_size()),Vector2i(x,y-8 if tall else y))
-	func item_sprite(item:Dictionary,x:int,y:int):
-		pixels.blend_rect(icon_image(icon_key(item)),Rect2i(0,0,16,16),Vector2i(x+4,y+4))
+	func paint_sprite(key:String,origin:Vector2i,zoom:=1):
+		var source := sprite_image(key)
+		pixels.blend_rect(source,Rect2i(0,0,32,32),origin)
 
 func _initialize(): run.call_deferred()
 
@@ -107,14 +108,14 @@ func graphics_checks():
 		var id := Art.icon_key(item)
 		check(id in Art.ICONS,"genre for "+name_)
 		var texture := Art.category_icon(item)
-		check(texture.get_size()==Vector2(16,16),"natural icon size")
+		check(texture.get_size()==Vector2(32,32),"natural icon size")
 		if expected.has(id): check(texture==expected[id],"same genre has identical texture "+name_)
 		expected[id]=texture
 		item.known = false
 		check(texture==Art.category_icon(item),"identification doesn't leak: "+name_)
 	var each := []
 	for id in Art.ICONS:
-		var pix := Art.icon_image(id)
+		var pix := Art.sprite_image(id)
 		check(pix.get_used_rect().size.x>5 and pix.get_used_rect().size.y>5,"readable "+id)
 		check(not pix.get_data() in each,"silhouette distinct "+id); each.append(pix.get_data())
 	if "fixtures" in OS.get_cmdline_user_args(): atlas.save_png("user://art-biomes.png")
@@ -134,7 +135,7 @@ func run():
 	canvas.tick = 0
 	canvas.world()
 	check(canvas.pixels.get_pixel(20,86)!=canvas.pixels.get_pixel(210,90),"coast is visibly different from grass")
-	check(Color(Art.CAVE_PAL["#"]) in colors(canvas.pixels,Rect2i(306,34,28,32)),"cave mouth visible below HUD on first step")
+	check(Color(Art.ObjectSprites.CAVE_INK) in colors(canvas.pixels,Rect2i(306,34,28,32)),"cave mouth visible below HUD on first step")
 	check(Color(Art.GOLD) in colors(canvas.pixels,Rect2i(144,29,32,32)),"western castle visible below HUD")
 	if "fixtures" in OS.get_cmdline_user_args(): canvas.pixels.save_png("user://art-field.png")
 	for i in 5:

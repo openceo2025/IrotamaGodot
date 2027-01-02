@@ -14,6 +14,12 @@ var failures := 0
 var visual := false
 var sandbox := "user://castle-input-%d" % OS.get_process_id()
 
+var time_us := 0
+
+func advance(seconds: float):
+	time_us += roundi(seconds*1_000_000)
+	app._process(seconds)
+
 func _initialize(): run.call_deferred()
 
 func check(ok: bool, message: String):
@@ -54,7 +60,7 @@ func frame(label := "") -> Image:
 	return im
 
 func settle():
-	app._process(app.walk_len+.01)
+	advance(app.walk_len+.01)
 
 func menus():
 	tap(KEY_J)
@@ -63,14 +69,14 @@ func menus():
 	check(app.music.current=="meadow","outdoor track")
 	await frame("expedition-field")
 	key(KEY_K,true)
-	app._process(.11)
+	advance(.11)
 	check(app.mode=="play","K down alone never opens bag")
 	key(KEY_K,false)
 	check(app.mode=="bag","K tap goes straight to bag")
 	tap(KEY_K)
 	check(app.mode=="play","cancel direct bag goes straight back")
 	key(KEY_K,true)
-	app._process(.45)
+	advance(.45)
 	key(KEY_K,false)
 	check(app.mode=="play","held K is not a tap")
 	tap(KEY_I)
@@ -144,6 +150,7 @@ func menus():
 func arena() -> Dictionary:
 	g.start(369)
 	var s := g.s
+	s.hazards.clear()
 	s.walk.clear()
 	s.rooms.clear()
 	s.enemies.clear()
@@ -173,10 +180,10 @@ func movement():
 		key(KEY_D,true)
 		var duration := Options.FAST_TIME if fast else Options.SLOW_TIME
 		check(app.walk_len==duration and s.turns==1 and before!=Vector2(e.pos),"first step commits once")
-		app._process(duration/2)
+		advance(duration/2)
 		check(app.view_pos().is_equal_approx(Vector2(origin)+Vector2(.5,0)),"player halfway")
 		check(app.enemy_view(e).is_equal_approx(before.lerp(Vector2(e.pos),.5)),"enemy halfway")
-		app._process(duration*.6)
+		advance(duration*.6)
 		check(s.pos==origin+Vector2i.RIGHT*2 and s.turns==2 and is_equal_approx(app.walk_t,.1),"no idle frame between steps")
 		key(KEY_D,false)
 		settle()
@@ -194,19 +201,25 @@ func movement():
 	key(KEY_K,false)
 	check(s.turns==2 and app.wait_spin>0 and app.mode=="play","K+J waits and starts clock")
 	await frame("wait-clock")
-	app._process(.56)
+	advance(.56)
 	check(app.wait_spin<=0 and s.turns==2,"clock fades without extra turn")
 	var enemy := g.spawn("ずんだもち超",s.pos+Vector2i.RIGHT)
 	enemy.atk = 2
+	var hp: int = s.hp
 	tap(KEY_J)
-	check(s.turns==3 and app.recovery>0 and app.strikes.has(enemy.id),"attack and counterattack")
+	check(enemy.hp < enemy.max_hp and g.response_pending() and s.hp==hp,"player hits before counterattack")
 	tap(KEY_J)
-	app._process(.20)
-	check(s.turns==3 and app.strike_motion(enemy).x < -3,"enemy lunges toward player in recovery")
+	advance(.299)
+	check(s.turns==2 and s.hp==hp and app.strikes.is_empty(),"no enemy damage or lunge before 300 ms")
+	advance(.001)
+	check(s.turns==3 and s.hp<hp and app.strikes.has(enemy.id),"damage and lunge begin at 300 ms")
+	advance(.15)
+	check(app.strike_motion(enemy).x < -3,"enemy lunges toward player")
 	await frame("enemy-attack")
-	app._process(.10)
-	check(s.turns==4 and app.recovery>0,"exactly one buffered attack")
-	app._process(.5)
+	advance(.03)
+	check(g.response_pending() and app.buffered==0,"exactly one buffered attack")
+	advance(.30)
+	advance(.5)
 	check(s.turns==4 and app.strikes.is_empty() and app.recovery==0,"no repeat when released")
 	s = arena()
 	var start: Vector2i = s.pos
@@ -215,13 +228,13 @@ func movement():
 	key(KEY_K,true)
 	tap(KEY_A)
 	key(KEY_K,false)
-	app._process(.31)
+	advance(.31)
 	check(s.pos==start+Vector2i.LEFT and s.items.has(s.pos) and s.bag.is_empty(),"dash survives releasing K during recovery")
 	tap(KEY_J)
 	key(KEY_U,true)
 	tap(KEY_W)
 	key(KEY_U,false)
-	app._process(.31)
+	advance(.31)
 	check(s.pos==start+Vector2i.LEFT and s.face==Vector2i.UP and s.turns==3,"buffered U turns without a step")
 	s = arena()
 	s.walk = {}
@@ -232,7 +245,7 @@ func movement():
 	var runner := g.spawn("青猫",s.pos+Vector2i(2,1))
 	s.face = Vector2i.UP
 	tap(KEY_J)
-	app._process(app.walk_len*.5)
+	advance(app.walk_len*.5)
 	check(runner.pos==s.pos+Vector2i.RIGHT and app.enemy_view(runner)==Vector2(s.pos+Vector2i(2,0)),"fast runner follows the actual corridor corner")
 	settle()
 
@@ -351,6 +364,7 @@ func run():
 	root.add_child(app)
 	await process_frame
 	app.set_process(false)
+	app.combat_clock = func(): return time_us
 	await menus()
 	await movement()
 	await inventory()

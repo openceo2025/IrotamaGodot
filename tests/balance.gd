@@ -29,6 +29,7 @@ func fixture() -> RefCounted:
 	g.start(17)
 	g.s.items.clear()
 	g.s.enemies.clear()
+	g.s.hazards.clear()
 	g.s.walk.clear()
 	g.s.rooms.clear()
 	g.s.pos = Vector2i(2,3)
@@ -41,7 +42,6 @@ func fixture() -> RefCounted:
 			g.s.rooms[p] = 0 if x < 16 else 1
 	g.s.max_hp = 500
 	g.s.hp = 500
-	g.s.regen = -10000000
 	return g
 
 func gear(g, weapon := "", shield := ""):
@@ -69,8 +69,8 @@ func catalog():
 		["カエスト",110,36,24,700],["セン",10,60,60,1000],["餅魚",26,40,9,600],["スリープキャット",100,20,40,300]]:
 		var m: Dictionary = Monsters.MONSTERS[row[0]]
 		eq([m.hp,m.atk,m.def,m.xp],row.slice(1),row[0]+" stats")
-	eq(Monsters.MONSTERS.size(),86,"complete stat blocks from the updated table")
-	eq(Monsters.PENDING.size(),18,"unfinished rows preserved")
+	eq(Monsters.MONSTERS.size(),88,"complete stat blocks from the updated table")
+	eq(Monsters.PENDING.size(),16,"unfinished rows preserved")
 	eq(Monsters.MONSTERS["上級まんじゅう兵の亡骸"].moves,12,"literal upper-soldier speed")
 	eq(Monsters.MONSTERS["上級まんじゅう兵の亡骸"].attacks,1,"literal upper-soldier attack limit")
 	eq(Monsters.MONSTERS["赤ローン"].attacks,2,"red dragon attack limit")
@@ -184,7 +184,7 @@ func weapon_and_food():
 		s.bag = [Items.make(row[0])]
 		g.eat(0)
 		eq(s.food,row[1]*10-1,row[0]+" satiety gauge")
-		eq(s.hp,100+row[2],row[0]+" HP")
+		eq(s.hp,100+row[2]+5,row[0]+" HP with turn recovery")
 	s.bag = [Items.make("力のまんじゅう")]
 	g.eat(0)
 	eq([s.strength,s.max_strength,g.attack_power()],[9,9,5],"strength refill cap and attack")

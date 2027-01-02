@@ -24,6 +24,9 @@ func run():
 		g.set_position(g.s.stairs)
 		g.set_position(start)
 		g.s.floor_turns = 39
+		var tile: Vector2i = g.s.hazards.keys()[0]
+		g.s.hazards[tile] = {"kind":"ねばねばの罠","visible":true,"uses":1}
+		g.set_effect("stuck",3)
 		g.s.gear = {"盾":0,"剣":1}
 		g.s.enemies[0].hp = 2
 		g.s.enemies[0].atk = 6
@@ -44,6 +47,9 @@ func run():
 			quit(1)
 			return
 		if g.shot_source()!=Vector2i(2,0) or not g.s.explored.has(g.s.stairs) or g.s.floor_turns!=39:
+			quit(1)
+			return
+		if g.effect_left("stuck")!=3 or not {"kind":"ねばねばの罠","visible":true,"uses":1} in g.s.hazards.values():
 			quit(1)
 			return
 		if not g.suspend() or FileAccess.get_sha256(g.save_path)!=digest:

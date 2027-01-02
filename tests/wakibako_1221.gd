@@ -29,7 +29,7 @@ func fixture() -> RefCounted:
 	g.spread = false
 	g.start(17)
 	var s: Dictionary = g.s
-	for key in ["items","enemies","walk","rooms","water","traps"]: s[key].clear()
+	for key in ["items","enemies","walk","rooms","water","traps","hazards"]: s[key].clear()
 	for x in range(1,31):
 		for y in range(1,9):
 			var p := Vector2i(x,y)
@@ -47,7 +47,6 @@ func fixture() -> RefCounted:
 	s.scent = []
 	s.max_hp = 500
 	s.hp = 500
-	s.regen = -10000000
 	s.water[Vector2i(13,3)] = true
 	g.nav_cache.clear()
 	g.reset_exploration()
@@ -172,7 +171,7 @@ func numbers():
 	s.regen = 0
 	for i in 3: g.wait_turn()
 	eq(s.hp,115,"natural recovery heals five per turn")
-	eq(changes,[pop(s.pos,5,true),pop(s.pos,5,true),pop(s.pos,5,true)],"natural recovery shows each actual gain")
+	eq(changes,[],"natural recovery never shows a number")
 	changes.clear()
 	s.food = 0
 	g.wait_turn()
@@ -213,7 +212,7 @@ func bundle_rules():
 	s.bag = [big]
 	var t: int = s.turns
 	expect(g.eat(0,0),"eat inside a bundle")
-	eq([s.hp,big.used,big.contents[0].kind,s.bag.size()],[475,4,"きなこ",1],"eaten item leaves the bundle, bag untouched")
+	eq([s.hp,big.used,big.contents[0].kind,s.bag.size()],[480,4,"きなこ",1],"eaten item leaves the bundle, bag untouched")
 	expect(g.shoot(0,0),"shoot from inside a bundle")
 	eq([big.contents[0].count,big.used],[1,4],"stack shrinks in place")
 	expect(g.shoot(0,0),"shoot the last one")
@@ -234,7 +233,7 @@ func bundle_rules():
 	s.bag = [big]
 	while s.bag.size() < Run.BAG_LIMIT: s.bag.append(Items.make("木の刃"))
 	s.hp = 450
-	expect(g.eat(0,0) and s.hp == 475 and big.used == 0,"full bag does not block using stored items")
+	expect(g.eat(0,0) and s.hp == 480 and big.used == 0,"full bag does not block using stored items")
 	# 変化・識別・合成後の中身も、選択したバンドルから直接使える。
 	s.traps.clear()
 	for kind in ["識別のバンドル","魔法のバンドル","合成のバンドル"]:
